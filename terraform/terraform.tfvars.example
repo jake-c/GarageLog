@@ -1,0 +1,3 @@
+# Only needed if you named the secret something other than the default "garagelog/mongodb-uri"
+# (created out-of-band via `aws secretsmanager create-secret`, never through Terraform).
+# mongodb_secret_name = "garagelog/mongodb-uri"
