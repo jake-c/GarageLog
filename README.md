@@ -76,3 +76,7 @@ MongoDB
 ## Getting Started
 
 Instructions for local development and deployment will be added as the project evolves.
+
+## Runnable demo
+
+See [the demo setup](demo/README.md) for a React garage with local accounts, maintenance, problem tracking, and reminders. The existing Lambda and Terraform code is unchanged.

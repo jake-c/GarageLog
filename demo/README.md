@@ -1,0 +1,44 @@
+# GarageLog demo
+
+GarageLog's existing Lambda/MongoDB implementation is unchanged. This isolated demo reuses the vehicle domain fields from the existing backend and fills out the app flow with React/Vite and a loopback-only Python + SQLite API. It needs no credentials, AWS account, MongoDB server, or paid infrastructure.
+
+## Run the full app locally
+
+Requires Node.js 20.19+ or 22.12+ and Python 3.10+.
+
+```sh
+cd demo
+npm ci
+npm run build
+python3 server.py
+```
+
+Open http://127.0.0.1:8765 and click **Create an account**. Use any test email in valid email format. The server doesn't send email. Your data is saved to `demo/garage.sqlite3` and scoped to that signed-in account. A second registered account gets its own garage. `GARAGELOG_DB` overrides the database path and `PORT` changes the listener port. Stop the server with Ctrl-C. Do not expose the demo server to the Internet: it does not provide production TLS, rate limits, account recovery or identity verification.
+
+To try it in a Vite development session, run `python3 server.py` on its default port and then `npm run dev` in another terminal. The Vite server proxies API requests to Python.
+
+## Try the browser-only sample demo
+
+```sh
+npm run build -- --mode preview
+npm run dev -- --mode preview
+```
+
+The preview has a fictional garage, requires no separate GarageLog sign-in, and saves changes in local storage on the current browser. It does not sync across devices or use the SQLite account system. Use **Reset sample data** to start over or **Export garage** for a JSON copy.
+
+## Try this flow
+
+1. Add a vehicle with make, model, year, and odometer.
+2. Log a service with mileage, date, cost, and an optional future reminder by mileage or date.
+3. Track a problem, keep possible fixes separate from the actual outcome, and resolve it.
+4. Search service history or filter problems by open/resolved. Update the odometer from the overview to see reminders react.
+5. Export your garage. For repeat work, use the same service title (for example, “Engine oil & filter”); the newest recorded service in that category controls the next reminder.
+
+## Check it
+
+```sh
+python3 -m unittest -v test_server.py
+npm run build
+```
+
+The HTTP integration test covers authentication, persistence, protected writes, and two-account data isolation. For production, replace the preview API with the authenticated service, migrate the demo storage to the intended hosted backend, add recovery/rate limiting and deployment configuration, and test it in a real hosted environment. No AWS resources were changed or deployed by this demo.

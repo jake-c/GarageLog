@@ -155,3 +155,7 @@ venv/
 *.tfstate
 *.tfstate.*
 *.tfvars
+
+# Local GarageLog demo data
+*.sqlite3*
+__pycache__/
