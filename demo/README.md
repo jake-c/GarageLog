@@ -30,7 +30,7 @@ The preview has a fictional garage, requires no separate GarageLog sign-in, and 
 
 1. Add a vehicle with make, model, year, and odometer.
 2. Log a service with mileage, date, cost, and an optional future reminder by mileage or date.
-3. Track a problem, keep possible fixes separate from the actual outcome, and resolve it.
+3. Track a problem, use **Edit** to rename it or revise possible fixes while it is open, and record what worked when you resolve it.
 4. Search service history or filter problems by open/resolved. Update the odometer from the overview to see reminders react.
 5. Export your garage. For repeat work, use the same service title (for example, “Engine oil & filter”); the newest recorded service in that category controls the next reminder.
 

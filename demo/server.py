@@ -259,14 +259,28 @@ class Handler(BaseHTTPRequestHandler):
             c.execute("INSERT INTO record VALUES(?,?,?,?)", (rid, vid, kind, json.dumps(rec)))
             return 201, {"id": rid}, None
         if self.command == "PATCH" and kind == "problems" and rid:
+            # Read and write the record in one serialized transaction so an edit
+            # cannot accidentally overwrite a concurrent resolution.
+            c.execute("BEGIN IMMEDIATE")
             row = c.execute("SELECT data FROM record WHERE id=? AND vehicle=? AND kind='problems'", (rid, vid)).fetchone()
             if not row:
                 raise ApiError(404, "Problem not found.")
             rec = json.loads(row["data"])
-            status = d.get("status")
-            if status not in ("open", "resolved"):
-                raise ApiError(400, "Choose a valid status.")
-            rec.update(status=status, resolution=string(d, "resolution", 2000, True))
+            fields = d.keys()
+            if "status" in fields and fields <= {"status", "resolution"}:
+                status = d["status"]
+                if status not in ("open", "resolved"):
+                    raise ApiError(400, "Choose a valid status.")
+                rec.update(status=status, resolution=string(d, "resolution", 2000, True))
+            elif fields and fields <= {"title", "hypotheses"}:
+                if rec["status"] != "open":
+                    raise ApiError(409, "Reopen this problem before editing it.")
+                if "title" in fields:
+                    rec["title"] = string(d, "title", 100)
+                if "hypotheses" in fields:
+                    rec["hypotheses"] = string(d, "hypotheses", 2000, True)
+            else:
+                raise ApiError(400, "Send problem details or a status update.")
             c.execute("UPDATE record SET data=? WHERE id=? AND vehicle=?", (json.dumps(rec), rid, vid))
             return 200, {"ok": True}, None
         raise ApiError(404, "Not found.")

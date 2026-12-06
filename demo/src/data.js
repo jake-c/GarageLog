@@ -62,7 +62,22 @@ export async function api(path, method='GET', body) {
     else if (record) {
       const p = v.problems.find(x=>x.id===record);
       if (!p) throw new Error('Problem not found.');
-      Object.assign(p,body);
+      if ('status' in body) {
+        p.status = body.status;
+        p.resolution = body.resolution;
+      } else {
+        if (p.status !== 'open') throw new Error('Reopen this problem before editing it.');
+        if ('title' in body) {
+          const title = body.title.trim();
+          if (!title || title.length > 100) throw new Error('Enter a valid title.');
+          p.title = title;
+        }
+        if ('hypotheses' in body) {
+          const hypotheses = body.hypotheses.trim();
+          if (hypotheses.length > 2000) throw new Error('Use at most 2,000 characters for possible fixes.');
+          p.hypotheses = hypotheses;
+        }
+      }
     } else {
       if (kind === 'maintenance') {
         if (body.nextMileage != null && body.nextMileage <= body.mileage) throw new Error('Next due mileage must be above service mileage.');

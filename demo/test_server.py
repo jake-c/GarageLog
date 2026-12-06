@@ -37,6 +37,30 @@ class GarageFlow(unittest.TestCase):
         with response:
             return response.code, json.load(response)
 
+    def test_edit_open_problem(self):
+        owner, other = self.first, self.second
+        self.assertEqual(self.call(owner, "/register", {"email":"owner@example.test","password":"long test password"})[0],200)
+        self.assertEqual(self.call(other, "/register", {"email":"other@example.test","password":"another test password"})[0],200)
+        _, vehicle = self.call(owner, "/vehicles", {"year":2004,"make":"Toyota","model":"4Runner","mileage":180000})
+        base = "/vehicles/" + vehicle["id"] + "/problems"
+        problem = {"title":"Noise","date":"2026-12-05","notes":"Over bumps","hypotheses":"Inspect bushings"}
+        code, created = self.call(owner, base, problem)
+        self.assertEqual(code,201)
+        path = base + "/" + created["id"]
+        edit = {"title":"Rear clunk","hypotheses":"Inspect bushings\nCheck sway bar links"}
+        self.assertEqual(self.call(other, path, edit, "PATCH")[0],404)
+        self.assertEqual(self.call(owner, path, {"title":"    "}, "PATCH")[0],400)
+        self.assertEqual(self.call(owner, path, {"hypotheses":"x" * 2001}, "PATCH")[0],400)
+        self.assertEqual(self.call(owner, path, {**edit,"status":"resolved"}, "PATCH")[0],400)
+        self.assertEqual(self.call(owner, path, edit, "PATCH")[0],200)
+        _, data = self.call(owner, "/garage")
+        record = data[0]["problems"][0]
+        self.assertEqual(record, {**problem, **edit, "id":created["id"],"status":"open","resolution":""})
+        self.assertEqual(self.call(owner, path, {"status":"resolved","resolution":"Replaced a worn link"}, "PATCH")[0],200)
+        self.assertEqual(self.call(owner, path, {"title":"Changed after work"}, "PATCH")[0],409)
+        _, data = self.call(owner, "/garage")
+        self.assertEqual(data[0]["problems"][0], {**record,"status":"resolved","resolution":"Replaced a worn link"})
+
     def test_full_account_flow(self):
         first, second = self.first, self.second
         credentials = {"email":"owner@example.test","password":"a very long sample password"}
