@@ -2,6 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
+from http.client import HTTPConnection
 from http.cookiejar import CookieJar
 from pathlib import Path
 from urllib.request import HTTPCookieProcessor, Request, build_opener
@@ -96,6 +97,95 @@ class GarageFlow(unittest.TestCase):
         self.assertEqual(garage[0]["maintenance"][0]["costCents"],6550)
         self.assertEqual(garage[0]["problems"][0]["status"],"resolved")
         self.assertEqual(garage[0]["problems"][0]["hypotheses"],"Inspect bushings")
+
+
+class PrivateProxyFlow(unittest.TestCase):
+    origin = "https://garage.example.test"
+    host = "garage.example.test"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        old_db = server.DB
+        server.DB = Path(self.tmp.name) / "test.sqlite3"
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(setattr, server, "DB", old_db)
+        server.initialize()
+        self.start_listener()
+        self.addCleanup(self.stop_listener)
+
+    def start_listener(self):
+        class ProxyHandler(server.Handler):
+            private_origin = PrivateProxyFlow.origin
+
+        self.http = server.ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+        self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
+        self.thread.start()
+
+    def stop_listener(self):
+        self.http.shutdown()
+        self.thread.join()
+        self.http.server_close()
+
+    def call(self, method, path, data=None, *, host=None, origin=None, extra=None):
+        conn = HTTPConnection("127.0.0.1", self.http.server_port, timeout=4)
+        headers = {"Host": self.host if host is None else host}
+        if origin is not None:
+            headers["Origin"] = origin
+        headers.update(extra or {})
+        body = json.dumps(data) if data is not None else None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        try:
+            conn.request(method, "/api" + path, body, headers)
+            reply = conn.getresponse()
+            return reply.status, json.loads(reply.read()), reply.getheader("Set-Cookie")
+        finally:
+            conn.close()
+
+    def test_configuration_only_accepts_a_single_canonical_origin(self):
+        self.assertIsNone(server.private_origin(None))
+        self.assertEqual(server.private_origin(self.origin), self.origin)
+        for value in ("http://garage.example.test", self.origin + "/", self.origin + ":443",
+                      self.origin + "?mode=1", self.origin + "#demo", "https://localhost",
+                      "https://127.0.0.1", "https://garage.example.test@other.test",
+                      "https://*.example.test", self.origin.upper(), " " + self.origin):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                server.private_origin(value)
+
+    def test_host_origin_and_persistent_account(self):
+        creds = {"email": "owner@example.test", "password": "long example password"}
+        self.assertEqual(self.call("GET", "/session", host="127.0.0.1",
+                                   extra={"X-Forwarded-Host": self.host})[0], 403)
+        self.assertEqual(self.call("GET", "/session", host="other.example.test")[0], 403)
+        self.assertEqual(self.call("GET", "/session")[0], 200)
+        for origin in (None, "null", "http://" + self.host, "https://other.example.test"):
+            with self.subTest(origin=origin):
+                self.assertEqual(self.call("POST", "/register", creds, origin=origin)[0], 403)
+        self.assertEqual(self.call("POST", "/register", creds, origin=self.origin,
+                                   extra={"Sec-Fetch-Site": "cross-site"})[0], 403)
+        status, _, cookie = self.call("POST", "/register", creds, origin=self.origin)
+        self.assertEqual(status, 200)
+        self.assertTrue(cookie.startswith("__Host-garage_session="))
+        for attribute in ("Secure", "HttpOnly", "SameSite=Strict", "Path=/"):
+            self.assertIn(attribute, cookie.split("; "))
+        auth = {"Cookie": cookie.split(";", 1)[0]}
+        v = {"year": 2000, "make": "Example", "model": "Truck", "mileage": 90000}
+        self.assertEqual(self.call("POST", "/vehicles", v, origin=self.origin, extra=auth)[0], 201)
+
+        self.stop_listener()
+        self.start_listener()
+        # Independent clients sign into the same persistent database.
+        status, _, fresh = self.call("POST", "/login", creds, origin=self.origin)
+        self.assertEqual(status, 200)
+        status, vehicles, _ = self.call("GET", "/garage", extra={"Cookie": fresh.split(";", 1)[0]})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(vehicles), 1)
+        self.assertEqual(vehicles[0]["model"], "Truck")
+        status, _, cleared = self.call("POST", "/logout", {}, origin=self.origin, extra=auth)
+        self.assertEqual(status, 200)
+        self.assertIn("Max-Age=0", cleared)
+        self.assertIn("Secure", cleared.split("; "))
+        self.assertEqual(self.call("GET", "/garage", extra=auth)[0], 401)
 
 
 if __name__ == "__main__":

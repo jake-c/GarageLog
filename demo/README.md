@@ -17,6 +17,18 @@ Open http://127.0.0.1:8765 and click **Create an account**. Use any test email i
 
 To try it in a Vite development session, run `python3 server.py` on its default port and then `npm run dev` in another terminal. The Vite server proxies API requests to Python.
 
+## Optional: a private phone-and-laptop test
+
+Keep the default local setup unless you already have a trusted, access-restricted HTTPS reverse proxy running on the same machine. Configure the proxy to pass the original `Host` header to `127.0.0.1:8765`, and use the built app rather than the Vite development server.
+
+```sh
+GARAGELOG_PRIVATE_ORIGIN=https://garage.example.test python3 server.py
+```
+
+Replace the example with the proxy's exact hostname and use its default HTTPS port, without a trailing slash. In this mode the Python server still listens only on IPv4 loopback, rejects other hosts, requires the matching HTTPS Origin on writes, and uses Secure session cookies. It does not use forwarding headers to decide what to trust. Open the HTTPS URL from both devices and sign into the same GarageLog account to test that they share data.
+
+The proxy supplies TLS and limits who can reach the app. This setting does not install a proxy, change sharing, or make the demo safe for public access. Keep the database file on the host and back it up before using real data.
+
 ## Try the browser-only sample demo
 
 ```sh

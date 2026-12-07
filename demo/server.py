@@ -19,6 +19,19 @@ DB = Path(os.environ.get("GARAGELOG_DB", HERE / "garage.sqlite3"))
 DIST = HERE / "dist"
 DUMMY_SALT = b"garagelog-dummy!!"
 LIFETIME = 86_400 * 7
+DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+
+
+def private_origin(value):
+    if not value:
+        return None
+    # Accept one canonical HTTPS origin on the default port. No paths, IPs,
+    # wildcard hosts or forwarding headers; the trusted proxy preserves Host.
+    match = re.fullmatch(rf"https://((?:{DNS_LABEL}\.)+{DNS_LABEL})", value)
+    if not match or len(match[1]) > 253 or not match[1].rsplit(".", 1)[1][0].isalpha():
+        raise ValueError("GARAGELOG_PRIVATE_ORIGIN must be one lowercase HTTPS origin (no port, path, or trailing slash).")
+    return value
+
 
 
 class ApiError(Exception):
@@ -101,14 +114,38 @@ def garage(c, owner):
 
 
 class Handler(BaseHTTPRequestHandler):
+    private_origin = None
+
     def valid_host(self):
-        return bool(re.fullmatch(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", self.headers.get("Host", "")))
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1:
+            return False
+        if self.private_origin:
+            return hosts[0] == self.private_origin.removeprefix("https://")
+        return bool(re.fullmatch(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", hosts[0]))
+
+    def valid_write_origin(self):
+        origins = self.headers.get_all("Origin", [])
+        if "cross-site" in self.headers.get_all("Sec-Fetch-Site", []):
+            return False
+        if self.private_origin:
+            return origins == [self.private_origin]
+        return not origins or origins == ["http://" + self.headers["Host"]]
+
+    def cookie_name(self):
+        return "__Host-garage_session" if self.private_origin else "garage_session"
+
+    def session_cookie(self, token, max_age):
+        secure = "; Secure" if self.private_origin else ""
+        return f"{self.cookie_name()}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{secure}"
 
     def do_GET(self):
-        if not self.valid_host():
+        if self.path.startswith("/api/"):
+            self.request_api()
+        elif self.valid_host():
+            self.static()
+        else:
             self.send_error(403)
-            return
-        self.request_api() if self.path.startswith("/api/") else self.static()
 
     def do_POST(self):
         self.request_api()
@@ -147,7 +184,7 @@ class Handler(BaseHTTPRequestHandler):
     def token_digest(self):
         try:
             cookies = SimpleCookie(self.headers.get("Cookie", ""))
-            token = cookies["garage_session"].value
+            token = cookies[self.cookie_name()].value
             return digest(token) if re.fullmatch(r"[A-Za-z0-9_-]{43}", token) else ""
         except Exception:
             return ""
@@ -156,14 +193,9 @@ class Handler(BaseHTTPRequestHandler):
         cookie = None
         try:
             if not self.valid_host():
-                raise ApiError(403, "Open GarageLog locally.")
-            if self.command != "GET":
-                # JSON plus same-origin enforcement prevents browser cross-site mutations.
-                if self.headers.get("Sec-Fetch-Site") == "cross-site":
-                    raise ApiError(403, "Open GarageLog directly.")
-                origin = self.headers.get("Origin")
-                if origin and origin != "http://" + self.headers.get("Host", ""):
-                    raise ApiError(403, "Open GarageLog directly.")
+                raise ApiError(403, "Open GarageLog at its configured address.")
+            if self.command != "GET" and not self.valid_write_origin():
+                raise ApiError(403, "Open GarageLog directly.")
             with connect() as c:
                 status, result, cookie = self.route(c, urlsplit(self.path).path)
         except ApiError as e:
@@ -212,11 +244,11 @@ class Handler(BaseHTTPRequestHandler):
             token = secrets.token_urlsafe(32)
             c.execute("DELETE FROM session WHERE expires<=? OR digest=?", (now, token_hash))
             c.execute("INSERT INTO session VALUES(?,?,?)", (digest(token), account, now + LIFETIME))
-            return 200, {"user": {"id": account, "email": email}}, f"garage_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={LIFETIME}"
+            return 200, {"user": {"id": account, "email": email}}, self.session_cookie(token, LIFETIME)
         if self.command == "POST" and path == "/api/logout":
             self.body()
             c.execute("DELETE FROM session WHERE digest=?", (token_hash,))
-            return 200, {"ok": True}, "garage_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
+            return 200, {"ok": True}, self.session_cookie("", 0)
         if not user:
             raise ApiError(401, "Sign in to open your garage.")
         owner = user["id"]
@@ -287,7 +319,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    try:
+        Handler.private_origin = private_origin(os.environ.get("GARAGELOG_PRIVATE_ORIGIN"))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     initialize()
     port = int(os.environ.get("PORT", "8765"))
-    print(f"GarageLog: http://127.0.0.1:{port}", flush=True)
+    url = Handler.private_origin or f"http://127.0.0.1:{port}"
+    print(f"GarageLog: {url} (listener: 127.0.0.1:{port})", flush=True)
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
