@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {api,due,fmt,isPreview,money,name,readDate,title,today} from './data.js';
+import {serviceCalendar} from './calendar.js';
 import './style.css';
 
 const paths={garage:'M3 10L12 3l9 7v10H3z M8 20v-7h8v7',car:'M5 17v2m14-2v2M3 13l2-5a2 2 0 012-1h10a2 2 0 012 1l2 5v4H3zm0 0h18M6 15h1m10 0h1',clock:'M12 7v5l4 2 M12 22a10 10 0 100-20 10 10 0 000 20z',wrench:'M14.7 6.3a4.5 4.5 0 01-5.6 5.6L4 17a2.1 2.1 0 003 3l5.1-5.1a4.5 4.5 0 005.6-5.6l-3.1 3.1-3-3z',flag:'M4 22V3h13l-2 4 2 4H4',plus:'M12 5v14M5 12h14',chev:'M9 18l6-6-6-6',arrow:'M5 12h14m-6-6 6 6-6 6',gauge:'M4 18a9 9 0 1116 0z M12 15l4-5',close:'M6 6l12 12M18 6L6 18',check:'M5 12l4 4L19 6',logout:'M11 4H4v16h7m4-12 4 4-4 4m-6-4h10',search:'M21 21l-5-5m2-5a7 7 0 11-14 0 7 7 0 0114 0z'};
@@ -23,6 +24,16 @@ const input=(key,opts={})=><input name={key} {...opts}/>;
 const notes=(key,placeholder)=><textarea name={key} rows="3" maxLength="2000" placeholder={placeholder}/>;
 const fd=e=>Object.fromEntries(new FormData(e.currentTarget));
 function Blank({icon='garage',heading,text,children}){return <div className="empty"><Icon type={icon} size={31}/><h3>{heading}</h3><p>{text}</p>{children}</div>}
+function downloadFile(contents,type,filename){
+  const url=URL.createObjectURL(new Blob([contents],{type}));
+  const a=document.createElement('a');
+  a.href=url;
+  a.download=filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function App(){
   const [user,U]=useState(undefined),[vehicles,V]=useState([]),[selected,S]=useState(''),[tab,T]=useState('Overview'),[modal,M]=useState(null),[err,E]=useState(''),[busy,B]=useState(false),[toast,N]=useState(''),[query,Q]=useState(''),[filter,F]=useState('All'),[register,R]=useState(false),[loadError,L]=useState('');
   const getGarage=()=>api('/garage').then(V);
@@ -49,8 +60,14 @@ function App(){
     await run(async()=>{const r=await api(url,method,body);await getGarage();if(type==='vehicle'&&r.id)S(r.id)},message,view);
   }
   function exportData(){
-    const blob=new Blob([JSON.stringify({format:1,exportedAt:new Date().toISOString(),vehicles},null,2)],{type:'application/json'});
-    const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='garagelog-export.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);N('Garage exported.');
+    downloadFile(JSON.stringify({format:1,exportedAt:new Date().toISOString(),vehicles},null,2),'application/json','garagelog-export.json');
+    N('Garage exported.');
+  }
+  function exportCalendar(record){
+    const calendar=serviceCalendar(record,name(record.vehicle));
+    if(!calendar){N('A valid service due date is required.');return}
+    downloadFile(calendar,'text/calendar;charset=utf-8','garagelog-service.ics');
+    N('Calendar file ready. Open it in your calendar to add the event.');
   }
   if(user===undefined)return <div className="auth-shell"><p>Opening GarageLog…</p></div>;
   if(!user)return <div className="auth-shell"><form className="auth-card" onSubmit={auth}><div className="brand auth-brand"><span className="brand-icon"><Icon type="wrench"/></span>GarageLog</div><p className="kicker">YOUR VEHICLE WORKSPACE</p><h1>{register?'Open your garage':'Welcome back.'}</h1><p>Keep every service and repair in one place.</p><Field label="Email">{input('email',{type:'email',required:true,autoComplete:'email'})}</Field><Field label="Password">{input('password',{type:'password',required:true,minLength:10,maxLength:128,autoComplete:register?'new-password':'current-password'})}</Field>{(err||loadError)&&<p className="error" role="alert">{err||loadError}</p>}<Button type="submit" icon="arrow" disabled={busy}>{register?'Create account':'Sign in'}</Button><button type="button" className="text-btn" onClick={()=>{R(!register);E('')}}>{register?'Already have an account? Sign in':'New here? Create an account'}</button></form></div>;
@@ -76,7 +93,7 @@ function App(){
         <div className="column-grid"><section className="panel"><div className="section-head"><div><p className="kicker">THE FLEET</p><h2>Your vehicles</h2></div><Button kind="ghost" icon="plus" onClick={()=>show('vehicle')}>Add</Button></div>
           {vehicles.length===0?<Blank heading="Your garage is empty" text="Add a vehicle to start keeping its history."/>:vehicles.map(v=><article className={'car-card '+(vehicle?.id===v.id?'selected':'')} key={v.id}><button aria-label={'Select '+name(v)} className="car-select" aria-pressed={vehicle?.id===v.id} onClick={()=>choose('Overview',v)}><span className="car-icon"><Icon type="car" size={24}/></span><span><strong>{name(v)}</strong><small>{title(v)}</small></span><Icon type="chev" size={17}/></button><div className="car-foot"><span><Icon type="gauge" size={15}/> {fmt(v.mileage)} mi</span><button className="text-btn" onClick={()=>choose('Service history',v)}>View history <Icon type="arrow" size={14}/></button></div></article>)}
           </section><section className="panel"><div className="section-head"><div><p className="kicker">STAY AHEAD</p><h2>Upcoming service</h2></div><Icon type="clock" size={22}/></div>
-          {allDue.length===0?<Blank icon="clock" heading="Nothing scheduled" text="Add a next service date or mileage when you log a service."/>:[...allDue].sort((a,b)=>['Due now','Due soon','Scheduled'].indexOf(a.level)-['Due now','Due soon','Scheduled'].indexOf(b.level)).map(r=><div className="due-row" key={r.id}><div><b>{r.title}</b><small>{name(r.vehicle)} · {r.miles==null?readDate(r.nextDate):r.miles<=0?fmt(-r.miles)+' mi over':fmt(r.miles)+' mi left'}{r.nextDate&&r.miles!==null?' · '+readDate(r.nextDate):''}</small></div>{status(r.level)}</div>)}
+          {allDue.length===0?<Blank icon="clock" heading="Nothing scheduled" text="Add a next service date or mileage when you log a service."/>:[...allDue].sort((a,b)=>['Due now','Due soon','Scheduled'].indexOf(a.level)-['Due now','Due soon','Scheduled'].indexOf(b.level)).map(r=><div className="due-row" key={r.id}><div><b>{r.title}</b><small>{name(r.vehicle)} · {r.miles==null?readDate(r.nextDate):r.miles<=0?fmt(-r.miles)+' mi over':fmt(r.miles)+' mi left'}{r.nextDate&&r.miles!==null?' · '+readDate(r.nextDate):''}</small>{r.nextDate&&<button type="button" className="text-btn" aria-label={'Add to calendar: '+r.title+' for '+name(r.vehicle)} onClick={()=>exportCalendar(r)}>Add to calendar</button>}</div>{status(r.level)}</div>)}
         </section></div>
         {vehicle&&<section className="quick panel"><div><p className="kicker">QUICK ACTIONS</p><h2>{name(vehicle)}</h2></div><div className="actions"><Button kind="outline" icon="gauge" onClick={()=>show('mileage')}>Update mileage</Button><Button kind="outline" icon="flag" onClick={()=>show('problem')}>Track a problem</Button><Button icon="wrench" onClick={()=>show('maintenance')}>Log service</Button></div></section>}
       </>:<>
