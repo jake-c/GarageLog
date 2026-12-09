@@ -29,6 +29,25 @@ Replace the example with the proxy's exact hostname and use its default HTTPS po
 
 The proxy supplies TLS and limits who can reach the app. This setting does not install a proxy, change sharing, or make the demo safe for public access. Keep the database file on the host and back it up before using real data.
 
+## Back up the garage before using real data
+
+From `demo`, choose a new filename in an existing private directory on a local drive that supports hard links (such as ext4 or NTFS):
+
+```sh
+python3 backup_db.py "$HOME/garagelog-backup.sqlite3"
+```
+
+Use the same `GARAGELOG_DB` value as your running server if you changed it. This takes a consistent snapshot using SQLite while the server runs. Existing files are never overwritten. The backup contains vehicle history and account password hashes, but not active sessions. Keep it private, out of Git, and preferably on a separate encrypted drive after verifying it.
+
+To test recovery without touching the live database, make a separate working copy of the backup and start a second, loopback-only instance pointed at it:
+
+```sh
+cp "$HOME/garagelog-backup.sqlite3" "$HOME/garagelog-restore-test.sqlite3"
+env -u GARAGELOG_PRIVATE_ORIGIN GARAGELOG_DB="$HOME/garagelog-restore-test.sqlite3" PORT=8766 python3 server.py
+```
+
+Use a new filename for the working copy. Open http://127.0.0.1:8766, sign in again and check a vehicle and its history. Stop the test server afterward. The active database is not replaced.
+
 ## Try the browser-only sample demo
 
 ```sh
@@ -49,7 +68,7 @@ The preview has a fictional garage, requires no separate GarageLog sign-in, and 
 ## Check it
 
 ```sh
-python3 -m unittest -v test_server.py
+python3 -m unittest -v test_server.py test_backup_db.py
 npm run build
 ```
 
