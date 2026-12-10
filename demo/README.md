@@ -29,6 +29,8 @@ Replace the example with the proxy's exact hostname and use its default HTTPS po
 
 The proxy supplies TLS and limits who can reach the app. This setting does not install a proxy, change sharing, or make the demo safe for public access. Keep the database file on the host and back it up before using real data.
 
+For a solo trial, create your account while running locally, then restart with the **same database** and `GARAGELOG_ALLOW_SIGNUP=0` before enabling the proxy. New registrations are blocked by the server; existing accounts and sessions still work. Unset the variable or set it to `1` to reopen registration. Keep the proxy's access restrictions in place either way.
+
 ## Back up the garage before using real data
 
 From `demo`, choose a new filename in an existing private directory on a local drive that supports hard links (such as ext4 or NTFS):

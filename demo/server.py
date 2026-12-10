@@ -115,6 +115,7 @@ def garage(c, owner):
 
 class Handler(BaseHTTPRequestHandler):
     private_origin = None
+    allow_signup = True
 
     def valid_host(self):
         hosts = self.headers.get_all("Host", [])
@@ -219,8 +220,10 @@ class Handler(BaseHTTPRequestHandler):
         user = c.execute("""SELECT a.id,a.email FROM account a JOIN session s ON s.account_id=a.id
                  WHERE s.digest=? AND s.expires>?""", (token_hash, now)).fetchone()
         if self.command == "GET" and path == "/api/session":
-            return 200, {"user": dict(user) if user else None}, None
+            return 200, {"user": dict(user) if user else None, "allowSignup": self.allow_signup}, None
         if self.command == "POST" and path in ("/api/register", "/api/login"):
+            if path == "/api/register" and not self.allow_signup:
+                raise ApiError(403, "New GarageLog accounts are closed.")
             data = self.body()
             email = string(data, "email", 254).lower()
             password = data.get("password")
@@ -323,6 +326,10 @@ if __name__ == "__main__":
         Handler.private_origin = private_origin(os.environ.get("GARAGELOG_PRIVATE_ORIGIN"))
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
+    signup_setting = os.environ.get("GARAGELOG_ALLOW_SIGNUP", "1")
+    if signup_setting not in {"0", "1"}:
+        raise SystemExit("GARAGELOG_ALLOW_SIGNUP must be 0 or 1.")
+    Handler.allow_signup = signup_setting == "1"
     initialize()
     port = int(os.environ.get("PORT", "8765"))
     url = Handler.private_origin or f"http://127.0.0.1:{port}"

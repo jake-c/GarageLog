@@ -36,8 +36,9 @@ function downloadFile(contents,type,filename){
 }
 function App(){
   const [user,U]=useState(undefined),[vehicles,V]=useState([]),[selected,S]=useState(''),[tab,T]=useState('Overview'),[modal,M]=useState(null),[err,E]=useState(''),[busy,B]=useState(false),[toast,N]=useState(''),[query,Q]=useState(''),[filter,F]=useState('All'),[register,R]=useState(false),[loadError,L]=useState('');
+  const [allowSignup,setAllowSignup]=useState(true);
   const getGarage=()=>api('/garage').then(V);
-  useEffect(()=>{api('/session').then(async s=>{U(s.user);if(s.user)await getGarage()}).catch(e=>{L(e.message);U(null)})},[]);
+  useEffect(()=>{api('/session').then(async s=>{setAllowSignup(s.allowSignup!==false);U(s.user);if(s.user)await getGarage()}).catch(e=>{L(e.message);U(null)})},[]);
   useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>N(''),3200);return()=>clearTimeout(timer)},[toast]);
   const vehicle=vehicles.find(x=>x.id===selected) || vehicles[0];
   const allDue=vehicles.flatMap(v=>due(v).map(r=>({...r,vehicle:v})));
@@ -70,7 +71,7 @@ function App(){
     N('Calendar file ready. Open it in your calendar to add the event.');
   }
   if(user===undefined)return <div className="auth-shell"><p>Opening GarageLog…</p></div>;
-  if(!user)return <div className="auth-shell"><form className="auth-card" onSubmit={auth}><div className="brand auth-brand"><span className="brand-icon"><Icon type="wrench"/></span>GarageLog</div><p className="kicker">YOUR VEHICLE WORKSPACE</p><h1>{register?'Open your garage':'Welcome back.'}</h1><p>Keep every service and repair in one place.</p><Field label="Email">{input('email',{type:'email',required:true,autoComplete:'email'})}</Field><Field label="Password">{input('password',{type:'password',required:true,minLength:10,maxLength:128,autoComplete:register?'new-password':'current-password'})}</Field>{(err||loadError)&&<p className="error" role="alert">{err||loadError}</p>}<Button type="submit" icon="arrow" disabled={busy}>{register?'Create account':'Sign in'}</Button><button type="button" className="text-btn" onClick={()=>{R(!register);E('')}}>{register?'Already have an account? Sign in':'New here? Create an account'}</button></form></div>;
+  if(!user)return <div className="auth-shell"><form className="auth-card" onSubmit={auth}><div className="brand auth-brand"><span className="brand-icon"><Icon type="wrench"/></span>GarageLog</div><p className="kicker">YOUR VEHICLE WORKSPACE</p><h1>{register?'Open your garage':'Welcome back.'}</h1><p>Keep every service and repair in one place.</p><Field label="Email">{input('email',{type:'email',required:true,autoComplete:'email'})}</Field><Field label="Password">{input('password',{type:'password',required:true,minLength:10,maxLength:128,autoComplete:register?'new-password':'current-password'})}</Field>{(err||loadError)&&<p className="error" role="alert">{err||loadError}</p>}<Button type="submit" icon="arrow" disabled={busy}>{register?'Create account':'Sign in'}</Button>{allowSignup?<button type="button" className="text-btn" onClick={()=>{R(!register);E('')}}>{register?'Already have an account? Sign in':'New here? Create an account'}</button>:<small>New accounts are closed.</small>}</form></div>;
   const list=(tab==='Service history'?vehicle?.maintenance:vehicle?.problems)||[];
   const visible=[...list].filter(r=>(filter==='All'|| r.status===filter)&&[r.title,r.notes,r.hypotheses,r.resolution].join(' ').toLowerCase().includes(query.toLowerCase())).sort((a,b)=>b.date.localeCompare(a.date));
   const status=(s)=> <span className={'pill '+(s==='Due now'||s==='Open'?'warm':s==='Due soon'?'gold':s==='Resolved'?'mint':'')}>{s}</span>;

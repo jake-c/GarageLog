@@ -7,6 +7,7 @@ from http.cookiejar import CookieJar
 from pathlib import Path
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 from urllib.error import HTTPError
+from unittest.mock import patch
 import server
 
 
@@ -61,6 +62,19 @@ class GarageFlow(unittest.TestCase):
         self.assertEqual(self.call(owner, path, {"title":"Changed after work"}, "PATCH")[0],409)
         _, data = self.call(owner, "/garage")
         self.assertEqual(data[0]["problems"][0], {**record,"status":"resolved","resolution":"Replaced a worn link"})
+
+    def test_closed_signup_keeps_existing_accounts_working(self):
+        creds = {"email": "owner@example.test", "password": "a long test password"}
+        self.assertEqual(self.call(self.first, "/session")[1]["allowSignup"], True)
+        self.assertEqual(self.call(self.first, "/register", creds)[0], 200)
+        with patch.object(server.Handler, "allow_signup", False):
+            self.assertEqual(self.call(self.second, "/session"), (200, {"user": None, "allowSignup": False}))
+            self.assertEqual(self.call(self.second, "/register", {**creds, "email": "new@example.test"}),
+                             (403, {"error": "New GarageLog accounts are closed."}))
+            self.assertEqual(self.call(self.first, "/garage"), (200, []))
+            self.assertEqual(self.call(self.second, "/login", creds)[0], 200)
+            self.assertEqual(self.call(self.second, "/garage"), (200, []))
+        self.assertEqual(self.call(self.second, "/register", {**creds, "email": "new@example.test"})[0], 200)
 
     def test_full_account_flow(self):
         first, second = self.first, self.second
