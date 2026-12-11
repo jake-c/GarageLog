@@ -31,6 +31,35 @@ The proxy supplies TLS and limits who can reach the app. This setting does not i
 
 For a solo trial, create your account while running locally, then restart with the **same database** and `GARAGELOG_ALLOW_SIGNUP=0` before enabling the proxy. New registrations are blocked by the server; existing accounts and sessions still work. Unset the variable or set it to `1` to reopen registration. Keep the proxy's access restrictions in place either way.
 
+### Tailscale Serve pilot (Linux host)
+
+This is a private test on devices you already control, not a public link. Sign the host, phone, and second client into the same private Tailscale network. Restrict the host's HTTPS access to the test devices or user, and check that it isn't already serving another app on port 443. Use [Serve](https://tailscale.com/docs/reference/tailscale-cli/serve), not Funnel. Before the first HTTPS run, check that the [certificate hostname](https://tailscale.com/docs/how-to/set-up-https-certificates) contains no private names: it will appear in public certificate logs even though the service stays private.
+
+1. Build the full app as shown above. Stop any other GarageLog instance on port 8765. From `demo`, start a fresh local database:
+
+   ```sh
+   umask 077
+   PILOT_DIR=$(mktemp -d "$HOME/garagelog-pilot.XXXXXXXX") &&
+     env -u GARAGELOG_PRIVATE_ORIGIN PORT=8765 GARAGELOG_DB="$PILOT_DIR/garage.sqlite3" GARAGELOG_ALLOW_SIGNUP=1 python3 server.py
+   ```
+
+2. Create one disposable account at `http://127.0.0.1:8765`. Stop Python with Ctrl+C. Leave that terminal open so it still has `PILOT_DIR`.
+3. In a second terminal on the same host, start Serve in the foreground. Check that the output says it is available within your tailnet. Leave it running:
+
+   ```sh
+   tailscale serve --https=443 http://127.0.0.1:8765
+   ```
+
+4. Back in the first terminal, replace the example below with the exact HTTPS URL Serve printed, without the trailing slash. Restart with the same test database and with registrations closed:
+
+   ```sh
+   PORT=8765 GARAGELOG_DB="$PILOT_DIR/garage.sqlite3" GARAGELOG_ALLOW_SIGNUP=0 \
+     GARAGELOG_PRIVATE_ORIGIN=https://garage-host.example.ts.net python3 server.py
+   ```
+
+5. On your phone, turn off Wi-Fi but leave Tailscale connected. Open the HTTPS URL, sign in and add a dummy vehicle. Sign in on a second enrolled client and confirm it sees that vehicle. Restart the app with the command from step 4 and confirm the record remains. On a client with Tailscale disconnected, confirm the same URL doesn't open.
+6. Stop Serve and Python with Ctrl+C in their respective terminals. Keep real records out of the pilot until you have tested backup and recovery.
+
 ## Back up the garage before using real data
 
 From `demo`, choose a new filename in an existing private directory on a local drive that supports hard links (such as ext4 or NTFS):
