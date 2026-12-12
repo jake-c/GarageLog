@@ -60,6 +60,10 @@ This is a private test on devices you already control, not a public link. Sign t
 5. On your phone, turn off Wi-Fi but leave Tailscale connected. Open the HTTPS URL, sign in and add a dummy vehicle. Sign in on a second enrolled client and confirm it sees that vehicle. Restart the app with the command from step 4 and confirm the record remains. On a client with Tailscale disconnected, confirm the same URL doesn't open.
 6. Stop Serve and Python with Ctrl+C in their respective terminals. Keep real records out of the pilot until you have tested backup and recovery.
 
+## Check a running backend
+
+`curl --fail --silent --show-error http://127.0.0.1:8765/api/health` checks that the server can open its SQLite database and read the expected schema. With the private proxy enabled, use its configured HTTPS URL instead of the loopback URL. A 200 means the database is readable, and a 503 means it is unavailable. This does not test sign-in, writes, or the frontend; use the pilot steps above to verify those app flows.
+
 ## Back up the garage before using real data
 
 From `demo`, choose a new filename in an existing private directory on a local drive that supports hard links (such as ext4 or NTFS):

@@ -39,6 +39,18 @@ class GarageFlow(unittest.TestCase):
         with response:
             return response.code, json.load(response)
 
+    def test_health_checks_sqlite_without_signin_or_creating_missing_db(self):
+        self.assertEqual(self.call(self.first, "/health"), (200, {"ok": True}))
+        self.assertEqual(self.call(self.first, "/health", {}), (405, {"error": "Use GET."}))
+        self.assertEqual(self.call(self.first, "/health", extra={"Host": "unconfigured.example.test"})[0], 403)
+        missing = Path(self.tmp.name) / "missing # db.sqlite3"
+        with patch.object(server, "DB", missing):
+            self.assertEqual(self.call(self.first, "/health"), (503, {"ok": False}))
+            self.assertFalse(missing.exists())
+            missing.touch()
+            self.assertEqual(self.call(self.first, "/health"), (503, {"ok": False}))
+            self.assertEqual(missing.stat().st_size, 0)
+
     def test_edit_open_problem(self):
         owner, other = self.first, self.second
         self.assertEqual(self.call(owner, "/register", {"email":"owner@example.test","password":"long test password"})[0],200)
@@ -126,6 +138,10 @@ class PrivateProxyFlow(unittest.TestCase):
         server.initialize()
         self.start_listener()
         self.addCleanup(self.stop_listener)
+
+    def test_health_uses_configured_proxy_host_without_creating_a_session(self):
+        self.assertEqual(self.call("GET", "/health"), (200, {"ok": True}, None))
+        self.assertEqual(self.call("GET", "/health", host="localhost")[0], 403)
 
     def start_listener(self):
         class ProxyHandler(server.Handler):

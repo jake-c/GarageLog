@@ -8,6 +8,7 @@ import re
 import secrets
 import sqlite3
 import time
+from contextlib import closing
 from datetime import date
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -197,8 +198,20 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(403, "Open GarageLog at its configured address.")
             if self.command != "GET" and not self.valid_write_origin():
                 raise ApiError(403, "Open GarageLog directly.")
-            with connect() as c:
-                status, result, cookie = self.route(c, urlsplit(self.path).path)
+            path = urlsplit(self.path).path
+            if path == "/api/health":
+                if self.command != "GET":
+                    raise ApiError(405, "Use GET.")
+                try:
+                    with closing(sqlite3.connect(DB.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as c:
+                        for table in ("account", "session", "vehicle", "record"):
+                            c.execute(f"SELECT 1 FROM {table} LIMIT 0")
+                    status, result = 200, {"ok": True}
+                except (sqlite3.Error, OSError):
+                    status, result = 503, {"ok": False}
+            else:
+                with connect() as c:
+                    status, result, cookie = self.route(c, path)
         except ApiError as e:
             status, result = e.code, {"error": e.message}
         except (sqlite3.Error, OSError):
