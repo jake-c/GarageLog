@@ -182,6 +182,43 @@ class PrivateProxyFlow(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 server.private_origin(value)
 
+    def test_closed_staging_keeps_two_garages_separate_after_restart(self):
+        def sign_in(path, label):
+            creds = {"email": f"{label}@example.test", "password": f"{label} test password"}
+            status, _, session = self.call("POST", path, creds, origin=self.origin)
+            self.assertEqual(status, 200)
+            return {"Cookie": session.split(";", 1)[0]}
+
+        def add_vehicle(label, service):
+            auth = sign_in("/register", label)
+            vehicle = {"year": 2008, "make": "Example", "model": "Wagon",
+                       "mileage": 50000, "nickname": label}
+            status, saved, _ = self.call("POST", "/vehicles", vehicle,
+                                         origin=self.origin, extra=auth)
+            self.assertEqual(status, 201)
+            log = {"title": service, "date": "2026-12-14", "mileage": 50000}
+            status, _, _ = self.call("POST", f"/vehicles/{saved['id']}/maintenance",
+                                     log, origin=self.origin, extra=auth)
+            self.assertEqual(status, 201)
+
+        garages = {"north": "Oil change", "south": "Brake inspection"}
+        for label, service in garages.items():
+            add_vehicle(label, service)
+
+        self.stop_listener()
+        self.start_listener()
+        with patch.object(self.http.RequestHandlerClass, "allow_signup", False):
+            self.assertEqual(self.call("POST", "/register",
+                                       {"email": "new@example.test", "password": "a test password"},
+                                       origin=self.origin)[0], 403)
+            for label, service in garages.items():
+                with self.subTest(label=label):
+                    auth = sign_in("/login", label)
+                    status, vehicles, _ = self.call("GET", "/garage", extra=auth)
+                    self.assertEqual(status, 200)
+                    self.assertEqual([vehicle["nickname"] for vehicle in vehicles], [label])
+                    self.assertEqual([log["title"] for log in vehicles[0]["maintenance"]], [service])
+
     def test_host_origin_and_persistent_account(self):
         creds = {"email": "owner@example.test", "password": "long example password"}
         self.assertEqual(self.call("GET", "/session", host="127.0.0.1",
