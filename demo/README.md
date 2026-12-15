@@ -17,6 +17,40 @@ Open http://127.0.0.1:8765 and click **Create an account**. Use any test email i
 
 To try it in a Vite development session, run `python3 server.py` on its default port and then `npm run dev` in another terminal. The Vite server proxies API requests to Python.
 
+## See where one oil change is saved
+
+After building the frontend as above, run this from `demo` in a terminal. It runs only on this computer and creates a separate practice database, not your usual garage.
+
+```sh
+practice=$(mktemp -d)
+export GARAGELOG_DB="$practice/practice.sqlite3"
+env -u GARAGELOG_PRIVATE_ORIGIN GARAGELOG_ALLOW_SIGNUP=1 PORT=8766 python3 server.py
+```
+
+1. Open http://127.0.0.1:8766, create a test account, add a fictional Toyota 4Runner, and log a service named **Oil change**. Use made-up mileage and a test password.
+2. Stop the server with Ctrl+C. In the **same terminal**, run this read-only query. It prints the car and the service title straight from the practice file, while the app is off.
+
+   ```sh
+   python3 - <<'PY'
+   import json, os, sqlite3
+   from contextlib import closing
+   from pathlib import Path
+
+   file = Path(os.environ["GARAGELOG_DB"]).resolve()
+   with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as db:
+       for make, model, data in db.execute("""
+           SELECT vehicle.make, vehicle.model, record.data
+           FROM vehicle JOIN record ON vehicle.id = record.vehicle
+           WHERE record.kind = 'maintenance'
+       """):
+           print(make, model, "|", json.loads(data)["title"])
+   PY
+   ```
+
+3. Run the same server command again from that terminal. Open a private browser window at the same URL and sign in to the same test account. The oil change is still there: the browser and Python process can both start fresh because SQLite saved the record on disk.
+
+This query is for the disposable file only. It reads the file directly, so it doesn't apply GarageLog's account filters. Stop the server when done.
+
 ## Optional: a private phone-and-laptop test
 
 Keep the default local setup unless you already have a trusted, access-restricted HTTPS reverse proxy running on the same machine. Configure the proxy to pass the original `Host` header to `127.0.0.1:8765`, and use the built app rather than the Vite development server.
