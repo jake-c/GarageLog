@@ -23,15 +23,14 @@ After building the frontend as above, run this from `demo` in a terminal. It run
 
 ```sh
 practice=$(mktemp -d)
-export GARAGELOG_DB="$practice/practice.sqlite3"
-env -u GARAGELOG_PRIVATE_ORIGIN GARAGELOG_ALLOW_SIGNUP=1 PORT=8766 python3 server.py
+env -u GARAGELOG_PRIVATE_ORIGIN GARAGELOG_DB="$practice/practice.sqlite3" GARAGELOG_ALLOW_SIGNUP=1 PORT=8766 python3 server.py
 ```
 
 1. Open http://127.0.0.1:8766, create a test account, add a fictional Toyota 4Runner, and log a service named **Oil change**. Use made-up mileage and a test password.
 2. Stop the server with Ctrl+C. In the **same terminal**, run this read-only query. It prints the car and the service title straight from the practice file, while the app is off.
 
    ```sh
-   python3 - <<'PY'
+   GARAGELOG_DB="$practice/practice.sqlite3" python3 - <<'PY'
    import json, os, sqlite3
    from contextlib import closing
    from pathlib import Path
@@ -49,7 +48,7 @@ env -u GARAGELOG_PRIVATE_ORIGIN GARAGELOG_ALLOW_SIGNUP=1 PORT=8766 python3 serve
 
 3. Run the same server command again from that terminal. Open a private browser window at the same URL and sign in to the same test account. The oil change is still there: the browser and Python process can both start fresh because SQLite saved the record on disk.
 
-This query is for the disposable file only. It reads the file directly, so it doesn't apply GarageLog's account filters. Stop the server when done.
+This query is for the disposable file only. It reads the file directly, so it doesn't apply GarageLog's account filters. Stop the server when done. The database override applies only to the practice commands, so a normal launch won’t pick up the practice file.
 
 ## Optional: a private phone-and-laptop test
 
