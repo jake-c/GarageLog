@@ -62,7 +62,7 @@ Replace the example with the proxy's exact hostname and use its default HTTPS po
 
 The proxy supplies TLS and limits who can reach the app. This setting does not install a proxy, change sharing, or make the demo safe for public access. Keep the database file on the host and back it up before using real data.
 
-For a solo trial, create your account while running locally, then restart with the **same database** and `GARAGELOG_ALLOW_SIGNUP=0` before enabling the proxy. New registrations are blocked by the server; existing accounts and sessions still work. Unset the variable or set it to `1` to reopen registration. Keep the proxy's access restrictions in place either way.
+Local mode allows new registrations by default. Private HTTPS mode blocks them by default. For a solo trial, create your account locally, then use the **same database** when restarting in private mode. Existing accounts can still sign in. `GARAGELOG_ALLOW_SIGNUP=0` explicitly closes signups in either mode; `GARAGELOG_ALLOW_SIGNUP=1` explicitly opens them. Keep the proxy's access restrictions in place either way.
 
 ### Tailscale Serve pilot (Linux host)
 

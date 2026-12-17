@@ -339,7 +339,8 @@ if __name__ == "__main__":
         Handler.private_origin = private_origin(os.environ.get("GARAGELOG_PRIVATE_ORIGIN"))
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
-    signup_setting = os.environ.get("GARAGELOG_ALLOW_SIGNUP", "1")
+    signup_default = "0" if Handler.private_origin else "1"
+    signup_setting = os.environ.get("GARAGELOG_ALLOW_SIGNUP", signup_default)
     if signup_setting not in {"0", "1"}:
         raise SystemExit("GARAGELOG_ALLOW_SIGNUP must be 0 or 1.")
     Handler.allow_signup = signup_setting == "1"
