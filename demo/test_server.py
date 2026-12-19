@@ -1,6 +1,11 @@
 import json
+import os
+import re
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.client import HTTPConnection
 from http.cookiejar import CookieJar
@@ -253,6 +258,79 @@ class PrivateProxyFlow(unittest.TestCase):
         self.assertIn("Max-Age=0", cleared)
         self.assertIn("Secure", cleared.split("; "))
         self.assertEqual(self.call("GET", "/garage", extra=auth)[0], 401)
+
+
+
+class StartupSignupFlow(unittest.TestCase):
+    def test_signup_defaults_and_overrides_through_server_entrypoint(self):
+        origin = "https://garage.example.test"
+        creds = {"email": "owner@example.test", "password": "long example password"}
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "garage.sqlite3"
+            cases = (
+                (None, None, True),
+                (origin, None, False),
+                (origin, "1", True),
+                (None, "0", False),
+            )
+            for index, (private_url, setting, allowed) in enumerate(cases):
+                with self.subTest(private_url=private_url, signup_setting=setting):
+                    env = dict(os.environ, GARAGELOG_DB=str(db), PORT="0")
+                    env.pop("GARAGELOG_PRIVATE_ORIGIN", None)
+                    env.pop("GARAGELOG_ALLOW_SIGNUP", None)
+                    if private_url:
+                        env["GARAGELOG_PRIVATE_ORIGIN"] = private_url
+                    if setting is not None:
+                        env["GARAGELOG_ALLOW_SIGNUP"] = setting
+                    output = Path(directory) / f"startup-{index}.log"
+                    with output.open("wb") as log, subprocess.Popen(
+                        [sys.executable, str(Path(server.__file__).resolve())],
+                        env=env, stdout=log, stderr=subprocess.STDOUT,
+                    ) as process:
+                        try:
+                            deadline = time.monotonic() + 5
+                            while True:
+                                contents = output.read_text(errors="replace")
+                                match = re.search(r"\(listener: 127\.0\.0\.1:([1-9][0-9]*)\)", contents)
+                                if match:
+                                    break
+                                if process.poll() is not None or time.monotonic() >= deadline:
+                                    self.fail(f"GarageLog did not report its bound port: {contents}")
+                                time.sleep(0.02)
+                            port = int(match[1])
+                            expected_url = private_url or f"http://127.0.0.1:{port}"
+                            self.assertIn(f"GarageLog: {expected_url} (listener:", contents)
+                            headers = {"Content-Type": "application/json"}
+                            if private_url:
+                                headers.update(Host="garage.example.test", Origin=private_url)
+
+                            def call(method, endpoint, data=None):
+                                http = HTTPConnection("127.0.0.1", port, timeout=4)
+                                try:
+                                    http.request(method, "/api" + endpoint,
+                                                 json.dumps(data) if data is not None else None, headers)
+                                    response = http.getresponse()
+                                    return response.status, json.load(response)
+                                finally:
+                                    http.close()
+
+                            self.assertEqual(call("GET", "/session"),
+                                             (200, {"user": None, "allowSignup": allowed}))
+                            registration = creds if index == 0 else {
+                                **creds, "email": f"signup-{index}@example.test",
+                            }
+                            self.assertEqual(call("POST", "/register", registration)[0],
+                                             200 if allowed else 403)
+                            if index != 0:
+                                self.assertEqual(call("POST", "/login", creds)[0], 200)
+                        finally:
+                            if process.poll() is None:
+                                process.terminate()
+                                try:
+                                    process.wait(timeout=4)
+                                except subprocess.TimeoutExpired:
+                                    process.kill()
+                                    process.wait()
 
 
 if __name__ == "__main__":

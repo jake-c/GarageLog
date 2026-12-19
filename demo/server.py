@@ -346,6 +346,8 @@ if __name__ == "__main__":
     Handler.allow_signup = signup_setting == "1"
     initialize()
     port = int(os.environ.get("PORT", "8765"))
-    url = Handler.private_origin or f"http://127.0.0.1:{port}"
-    print(f"GarageLog: {url} (listener: 127.0.0.1:{port})", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as http:
+        listener = f"127.0.0.1:{http.server_port}"
+        url = Handler.private_origin or f"http://{listener}"
+        print(f"GarageLog: {url} (listener: {listener})", flush=True)
+        http.serve_forever()
