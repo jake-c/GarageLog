@@ -123,7 +123,7 @@ npm run build -- --mode preview
 npm run dev -- --mode preview
 ```
 
-The preview has a fictional garage, requires no separate GarageLog sign-in, and saves changes in local storage on the current browser. It does not sync across devices or use the SQLite account system. Use **Reset sample data** to start over or **Export garage** for a JSON copy.
+The preview has a fictional garage, requires no separate GarageLog sign-in, and saves changes in local storage on the current browser. It does not sync across devices or use the SQLite account system. Use **Reset sample data** to start over or **Export garage** for a dated JSON copy. Filenames identify preview versus account exports. The date is in UTC. JSON exports are not currently importable in the app and are separate from a SQLite database backup.
 
 ## Try this flow
 

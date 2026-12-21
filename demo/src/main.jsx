@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {api,due,fmt,isPreview,money,name,readDate,title,today} from './data.js';
 import {serviceCalendar} from './calendar.js';
+import {garageExport} from './garage-export.js';
 import './style.css';
 
 const paths={garage:'M3 10L12 3l9 7v10H3z M8 20v-7h8v7',car:'M5 17v2m14-2v2M3 13l2-5a2 2 0 012-1h10a2 2 0 012 1l2 5v4H3zm0 0h18M6 15h1m10 0h1',clock:'M12 7v5l4 2 M12 22a10 10 0 100-20 10 10 0 000 20z',wrench:'M14.7 6.3a4.5 4.5 0 01-5.6 5.6L4 17a2.1 2.1 0 003 3l5.1-5.1a4.5 4.5 0 005.6-5.6l-3.1 3.1-3-3z',flag:'M4 22V3h13l-2 4 2 4H4',plus:'M12 5v14M5 12h14',chev:'M9 18l6-6-6-6',arrow:'M5 12h14m-6-6 6 6-6 6',gauge:'M4 18a9 9 0 1116 0z M12 15l4-5',close:'M6 6l12 12M18 6L6 18',check:'M5 12l4 4L19 6',logout:'M11 4H4v16h7m4-12 4 4-4 4m-6-4h10',search:'M21 21l-5-5m2-5a7 7 0 11-14 0 7 7 0 0114 0z'};
@@ -61,7 +62,8 @@ function App(){
     await run(async()=>{const r=await api(url,method,body);await getGarage();if(type==='vehicle'&&r.id)S(r.id)},message,view);
   }
   function exportData(){
-    downloadFile(JSON.stringify({format:1,exportedAt:new Date().toISOString(),vehicles},null,2),'application/json','garagelog-export.json');
+    const {contents,filename}=garageExport(vehicles,isPreview);
+    downloadFile(contents,'application/json',filename);
     N('Garage exported.');
   }
   function exportCalendar(record){
