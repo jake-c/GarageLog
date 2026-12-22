@@ -114,6 +114,56 @@ def garage(c, owner):
     return vehicles
 
 
+
+def validate_garage_export(data):
+    vehicles = data.get("vehicles")
+    if type(data.get("format")) is not int or data["format"] != 1 or not isinstance(vehicles, list) or not vehicles:
+        raise ApiError(400, "Choose a nonempty GarageLog version 1 export.")
+    result = []
+    for vehicle in vehicles:
+        if not isinstance(vehicle, dict):
+            raise ApiError(400, "Invalid exported vehicle.")
+        fields = (number(vehicle, "year", 1886, date.today().year + 2),
+                  string(vehicle, "make", 55), string(vehicle, "model", 55),
+                  number(vehicle, "mileage"), string(vehicle, "nickname", 70, True))
+        entries = []
+        for kind in ("maintenance", "problems"):
+            records = vehicle.get(kind)
+            if not isinstance(records, list):
+                raise ApiError(400, "Invalid exported records.")
+            for record in reversed(records):
+                if not isinstance(record, dict):
+                    raise ApiError(400, "Invalid exported record.")
+                rec = {"title": string(record, "title", 100), "date": day(record, "date"),
+                       "notes": string(record, "notes", 2000, True)}
+                if kind == "maintenance":
+                    rec.update(mileage=number(record, "mileage"),
+                               nextMileage=number(record, "nextMileage", optional=True),
+                               nextDate=day(record, "nextDate", True),
+                               costCents=number(record, "costCents", 0, 100_000_000, True))
+                    if rec["mileage"] > fields[3]:
+                        raise ApiError(400, "Exported vehicle mileage is below service mileage.")
+                    if rec["nextMileage"] is not None and rec["nextMileage"] <= rec["mileage"]:
+                        raise ApiError(400, "Next due mileage must be above service mileage.")
+                    if rec["nextDate"] and rec["nextDate"] <= rec["date"]:
+                        raise ApiError(400, "Next due date must be after the service date.")
+                else:
+                    status = record.get("status")
+                    if status not in ("open", "resolved"):
+                        raise ApiError(400, "Invalid exported problem status.")
+                    rec.update(hypotheses=string(record, "hypotheses", 2000, True),
+                               status=status, resolution=string(record, "resolution", 2000, True))
+                entries.append((kind, rec))
+        # Do not carry IDs or ownership from the file into the signed-in account.
+        result.append((fields, entries))
+    # A JSON escape can encode an unpaired surrogate; SQLite text cannot.
+    try:
+        json.dumps(result, ensure_ascii=False).encode("utf-8")
+    except UnicodeError:
+        raise ApiError(400, "Invalid text in GarageLog export.") from None
+    return result
+
+
 class Handler(BaseHTTPRequestHandler):
     private_origin = None
     allow_signup = True
@@ -270,6 +320,20 @@ class Handler(BaseHTTPRequestHandler):
         owner = user["id"]
         if self.command == "GET" and path == "/api/garage":
             return 200, garage(c, owner), None
+        if self.command == "POST" and path == "/api/garage/import":
+            staged = validate_garage_export(self.body())
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM vehicle WHERE owner=? LIMIT 1", (owner,)).fetchone():
+                raise ApiError(409, "Import requires an empty garage.")
+            records = 0
+            for fields, entries in staged:
+                vid = uid()
+                c.execute("INSERT INTO vehicle VALUES(?,?,?,?,?,?,?)", (vid, owner, *fields))
+                for kind, rec in entries:
+                    c.execute("INSERT INTO record VALUES(?,?,?,?)",
+                              (uid(), vid, kind, json.dumps(rec)))
+                    records += 1
+            return 201, {"vehicles": len(staged), "records": records}, None
         if self.command == "POST" and path == "/api/vehicles":
             d = self.body()
             vid = uid()

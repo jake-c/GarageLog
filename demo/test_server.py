@@ -56,6 +56,42 @@ class GarageFlow(unittest.TestCase):
             self.assertEqual(self.call(self.first, "/health"), (503, {"ok": False}))
             self.assertEqual(missing.stat().st_size, 0)
 
+
+    def test_import_export_preserves_records_and_refuses_overwrite(self):
+        self.assertEqual(self.call(self.first, "/garage/import", {"format": 1, "vehicles": []})[0], 401)
+        for client, email in ((self.first, "one@example.test"), (self.second, "two@example.test")):
+            self.assertEqual(self.call(client, "/register", {"email": email, "password": "a sample password"})[0], 200)
+        _, existing = self.call(self.second, "/vehicles", {"year": 2002, "make": "Example", "model": "Car", "mileage": 20})
+        open_problem = {"id": "p", "title": "Intermittent noise", "date": "2026-12-01",
+                        "notes": "Noise on bumps", "hypotheses": "Inspect bushings", "status": "open", "resolution": ""}
+        closed_problem = {**open_problem, "id": "q", "title": "Old noise", "status": "resolved", "resolution": "Replaced link"}
+        service = {"id": "m", "title": "Oil", "date": "2026-12-02", "notes": "", "mileage": 200,
+                   "nextMileage": 500, "nextDate": "", "costCents": 100}
+        source = {"id": existing["id"], "year": 2000, "make": "Example", "model": "Truck", "mileage": 300, "nickname": "",
+                  "maintenance": [service], "problems": [open_problem, closed_problem]}
+        payload = {"format": 1, "exportedAt": "2026-12-22T00:00:00Z", "vehicles": [source]}
+        invalid = {**payload, "vehicles": [source, {**source, "problems": [{**open_problem, "status": "typo"}]}]}
+        self.assertEqual(self.call(self.first, "/garage/import", invalid)[0], 400)
+        self.assertEqual(self.call(self.first, "/garage"), (200, []))
+        self.assertEqual(self.call(self.first, "/garage/import", payload, extra={"Origin": "https://other.example"})[0], 403)
+        self.assertEqual(self.call(self.second, "/garage/import", payload)[0], 409)
+        self.assertEqual(self.call(self.first, "/garage/import", payload), (201, {"vehicles": 1, "records": 3}))
+        code, rows = self.call(self.first, "/garage")
+        self.assertEqual(code, 200)
+        self.assertEqual(len(rows), 1)
+        imported = rows[0]
+        self.assertNotEqual(imported["id"], source["id"])
+        for key in ("year", "make", "model", "mileage", "nickname"):
+            self.assertEqual(imported[key], source[key])
+        for kind in ("maintenance", "problems"):
+            for original, saved in zip(source[kind], imported[kind], strict=True):
+                self.assertNotEqual(original["id"], saved["id"])
+                self.assertEqual({k:v for k,v in saved.items() if k != "id"},
+                                 {k:v for k,v in original.items() if k != "id"})
+        self.assertEqual(self.call(self.first, "/garage/import", payload)[0], 409)
+        self.assertEqual(self.call(self.first, "/garage"), (200, rows))
+        self.assertEqual([vehicle["id"] for vehicle in self.call(self.second, "/garage")[1]], [existing["id"]])
+
     def test_edit_open_problem(self):
         owner, other = self.first, self.second
         self.assertEqual(self.call(owner, "/register", {"email":"owner@example.test","password":"long test password"})[0],200)
