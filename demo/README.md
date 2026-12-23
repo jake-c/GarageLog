@@ -123,7 +123,7 @@ npm run build -- --mode preview
 npm run dev -- --mode preview
 ```
 
-The preview has a fictional garage, requires no separate GarageLog sign-in, and saves changes in local storage on the current browser. It does not sync across devices or use the SQLite account system. Use **Reset sample data** to start over or **Export garage** for a dated JSON copy. Filenames identify preview versus account exports. The date is in UTC. There is not yet an import button; these exports are separate from a SQLite database backup.
+The preview has a fictional garage, requires no separate GarageLog sign-in, and saves changes in local storage on the current browser. It does not sync across devices or use the SQLite account system. Use **Reset sample data** to start over or **Export garage** for a dated JSON copy. Filenames identify preview versus account exports. The date is in UTC. To copy records into an empty signed-in account, use its **Import garage** button. Check the listed vehicles carefully: preview exports may contain fictional samples. Exports are separate from a SQLite database backup.
 
 ## Try this flow
 
@@ -142,6 +142,6 @@ npm run build
 
 The HTTP integration test covers authentication, persistence, protected writes, and two-account data isolation. For production, replace the preview API with the authenticated service, migrate the demo storage to the intended hosted backend, add recovery/rate limiting and deployment configuration, and test it in a real hosted environment. No AWS resources were changed or deployed by this demo.
 
-### Export import backend (development)
+### Import a garage export
 
-The authenticated `POST /api/garage/import` endpoint accepts a nonempty version 1 JSON export up to the normal 64 KiB API limit. It validates all records before writing, assigns new IDs, and requires the signed-in account to have no vehicles. An existing garage is never merged or overwritten. The browser import control is not implemented yet; do not upload an export with sample vehicles unless you intend to copy those samples.
+The authenticated `POST /api/garage/import` endpoint accepts a nonempty version 1 JSON export up to the normal 64 KiB API limit. It validates all records before writing, assigns new IDs, and requires the signed-in account to have no vehicles. An existing garage is never merged or overwritten. In the empty account overview, choose **Import garage**, select a JSON export of at most 64 KiB, review vehicle names and record counts, and select **Confirm import**. The preview cannot import, and accounts with vehicles cannot import. Do not copy sample vehicles unless you intend to keep them.

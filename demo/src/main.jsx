@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {api,due,fmt,isPreview,money,name,readDate,title,today} from './data.js';
 import {serviceCalendar} from './calendar.js';
 import {garageExport} from './garage-export.js';
+import {IMPORT_LIMIT,inspectGarageExport} from './garage-import.js';
 import './style.css';
 
 const paths={garage:'M3 10L12 3l9 7v10H3z M8 20v-7h8v7',car:'M5 17v2m14-2v2M3 13l2-5a2 2 0 012-1h10a2 2 0 012 1l2 5v4H3zm0 0h18M6 15h1m10 0h1',clock:'M12 7v5l4 2 M12 22a10 10 0 100-20 10 10 0 000 20z',wrench:'M14.7 6.3a4.5 4.5 0 01-5.6 5.6L4 17a2.1 2.1 0 003 3l5.1-5.1a4.5 4.5 0 005.6-5.6l-3.1 3.1-3-3z',flag:'M4 22V3h13l-2 4 2 4H4',plus:'M12 5v14M5 12h14',chev:'M9 18l6-6-6-6',arrow:'M5 12h14m-6-6 6 6-6 6',gauge:'M4 18a9 9 0 1116 0z M12 15l4-5',close:'M6 6l12 12M18 6L6 18',check:'M5 12l4 4L19 6',logout:'M11 4H4v16h7m4-12 4 4-4 4m-6-4h10',search:'M21 21l-5-5m2-5a7 7 0 11-14 0 7 7 0 0114 0z'};
@@ -35,10 +36,33 @@ function downloadFile(contents,type,filename){
   a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function ImportGarage({busy,error,onImport,onCancel,onFileChange}){
+  const [staged,setStaged]=useState(null),[reading,setReading]=useState(false),[fileError,setFileError]=useState('');
+  async function read(e){
+    const file=e.target.files?.[0];
+    setStaged(null);setFileError('');onFileChange();
+    if(!file)return;
+    setReading(true);
+    try{
+      if(file.size>IMPORT_LIMIT)throw new Error('Choose a garage export smaller than 64 KiB.');
+      setStaged(inspectGarageExport(await file.text()));
+    }catch(e){setFileError(e.message||'Could not read this file.')}
+    finally{setReading(false)}
+  }
+  return <div className="form">
+    <p className="wide">Copy a JSON export into this empty account. Nothing will be saved until you confirm. Preview exports may contain fictional sample vehicles.</p>
+    <Field label="Garage export file" wide><input type="file" accept=".json,application/json" onChange={read} disabled={busy||reading}/></Field>
+    {reading&&<p role="status" className="wide">Reading export…</p>}
+    {staged&&<div className="wide"><p><strong>{staged.vehicles.length} vehicle(s), {staged.services} service record(s), {staged.problems} problem(s)</strong></p><ul>{staged.vehicles.map((v,i)=><li key={i}>{v}</li>)}</ul><p>Only import if these are the records you want in this account.</p></div>}
+    {(fileError||error)&&<p role="alert" className="error wide">{fileError||error}</p>}
+    <div className="form-actions wide"><Button kind="outline" onClick={onCancel} disabled={busy}>Cancel</Button><Button icon="check" disabled={busy||reading||!staged} onClick={()=>onImport(staged.data)}>{busy?'Importing…':'Confirm import'}</Button></div>
+  </div>
+}
 function App(){
   const [user,U]=useState(undefined),[vehicles,V]=useState([]),[selected,S]=useState(''),[tab,T]=useState('Overview'),[modal,M]=useState(null),[err,E]=useState(''),[busy,B]=useState(false),[toast,N]=useState(''),[query,Q]=useState(''),[filter,F]=useState('All'),[register,R]=useState(false),[loadError,L]=useState('');
   const [allowSignup,setAllowSignup]=useState(true);
-  const getGarage=()=>api('/garage').then(V);
+  const [garageLoaded,setGarageLoaded]=useState(false);
+  const getGarage=()=>api('/garage').then(garage=>{V(garage);setGarageLoaded(true)});
   useEffect(()=>{api('/session').then(async s=>{setAllowSignup(s.allowSignup!==false);U(s.user);if(s.user)await getGarage()}).catch(e=>{L(e.message);U(null)})},[]);
   useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>N(''),3200);return()=>clearTimeout(timer)},[toast]);
   const vehicle=vehicles.find(x=>x.id===selected) || vehicles[0];
@@ -60,6 +84,15 @@ function App(){
     if(type==='editProblem'){url=base+'/problems/'+modal.data.id;method='PATCH';body=d;message='Problem details saved.'}
     if(type==='resolve'){url=base+'/problems/'+modal.data.id;method='PATCH';body={status:modal.data.status==='open'?'resolved':'open',resolution:d.resolution};message='Problem updated.'}
     await run(async()=>{const r=await api(url,method,body);await getGarage();if(type==='vehicle'&&r.id)S(r.id)},message,view);
+  }
+  async function importGarage(data){
+    if(isPreview||!garageLoaded||vehicles.length||busy)return;
+    await run(async()=>{
+      await api('/garage/import','POST',data);
+      try{await getGarage();N('Garage imported.')}
+      catch{setGarageLoaded(false);N('Garage imported. Reload the page to see your records.')}
+      S('');choose('Overview');
+    });
   }
   function exportData(){
     const {contents,filename}=garageExport(vehicles,isPreview);
@@ -85,7 +118,7 @@ function App(){
       <p className="rail-label cars-label">YOUR VEHICLES</p>
       <div className="rail-cars">{vehicles.map(v=><button key={v.id} className={vehicle?.id===v.id?'picked':''} onClick={()=>choose('Overview',v)}><Icon type="car" size={18}/><span>{name(v)}<small>{[v.year,v.make,v.model].join(' ')}</small></span></button>)}</div>
       <button className="rail-add" onClick={()=>show('vehicle')}><Icon type="plus" size={17}/> Add vehicle</button>
-      <div className="rail-bottom"><div className="avatar">{isPreview?'D':user.email[0].toUpperCase()}</div><div><b>{isPreview?'Preview mode':user.email}</b><small>{isPreview?'Sample data · this browser':'Local account'}</small></div>{!isPreview&&<button className="icon-btn" aria-label="Sign out" onClick={()=>run(async()=>{await api('/logout','POST',{});U(null);V([]);S('');choose('Overview')})}><Icon type="logout" size={17}/></button>}</div>
+      <div className="rail-bottom"><div className="avatar">{isPreview?'D':user.email[0].toUpperCase()}</div><div><b>{isPreview?'Preview mode':user.email}</b><small>{isPreview?'Sample data · this browser':'Local account'}</small></div>{!isPreview&&<button className="icon-btn" aria-label="Sign out" onClick={()=>run(async()=>{await api('/logout','POST',{});U(null);V([]);setGarageLoaded(false);S('');choose('Overview')})}><Icon type="logout" size={17}/></button>}</div>
     </aside>
     <main>
       <header className="top"><div><span>Workspace</span><Icon type="chev" size={14}/><b>{tab}</b></div>{isPreview&&<span className="demo-badge">● Interactive demo</span>}</header>
@@ -94,7 +127,7 @@ function App(){
         <section className="hero"><div><p className="kicker">THE DIGITAL SERVICE BAY</p><h1>My garage</h1><p>Every mile, every fix, all in one place.</p><Button icon="plus" onClick={()=>show('vehicle')}>Add vehicle</Button></div><Blueprint/></section>
         <div className="stats">{[['car','Vehicles',vehicles.length],['clock','Due now or soon',urgent],['flag','Open problems',open],['wrench','Services logged',total]].map(([i,label,n])=><div className="stat" key={i}><span className="stat-icon"><Icon type={i} size={19}/></span><span><strong>{n}</strong><small>{label}</small></span></div>)}</div>
         <div className="column-grid"><section className="panel"><div className="section-head"><div><p className="kicker">THE FLEET</p><h2>Your vehicles</h2></div><Button kind="ghost" icon="plus" onClick={()=>show('vehicle')}>Add</Button></div>
-          {vehicles.length===0?<Blank heading="Your garage is empty" text="Add a vehicle to start keeping its history."/>:vehicles.map(v=><article className={'car-card '+(vehicle?.id===v.id?'selected':'')} key={v.id}><button aria-label={'Select '+name(v)} className="car-select" aria-pressed={vehicle?.id===v.id} onClick={()=>choose('Overview',v)}><span className="car-icon"><Icon type="car" size={24}/></span><span><strong>{name(v)}</strong><small>{title(v)}</small></span><Icon type="chev" size={17}/></button><div className="car-foot"><span><Icon type="gauge" size={15}/> {fmt(v.mileage)} mi</span><button className="text-btn" onClick={()=>choose('Service history',v)}>View history <Icon type="arrow" size={14}/></button></div></article>)}
+          {vehicles.length===0?<Blank heading="Your garage is empty" text="Add a vehicle to start keeping its history.">{!isPreview&&garageLoaded&&<Button kind="outline" onClick={()=>show('import')}>Import garage</Button>}</Blank>:vehicles.map(v=><article className={'car-card '+(vehicle?.id===v.id?'selected':'')} key={v.id}><button aria-label={'Select '+name(v)} className="car-select" aria-pressed={vehicle?.id===v.id} onClick={()=>choose('Overview',v)}><span className="car-icon"><Icon type="car" size={24}/></span><span><strong>{name(v)}</strong><small>{title(v)}</small></span><Icon type="chev" size={17}/></button><div className="car-foot"><span><Icon type="gauge" size={15}/> {fmt(v.mileage)} mi</span><button className="text-btn" onClick={()=>choose('Service history',v)}>View history <Icon type="arrow" size={14}/></button></div></article>)}
           </section><section className="panel"><div className="section-head"><div><p className="kicker">STAY AHEAD</p><h2>Upcoming service</h2></div><Icon type="clock" size={22}/></div>
           {allDue.length===0?<Blank icon="clock" heading="Nothing scheduled" text="Add a next service date or mileage when you log a service."/>:[...allDue].sort((a,b)=>['Due now','Due soon','Scheduled'].indexOf(a.level)-['Due now','Due soon','Scheduled'].indexOf(b.level)).map(r=><div className="due-row" key={r.id}><div><b>{r.title}</b><small>{name(r.vehicle)} · {r.miles==null?readDate(r.nextDate):r.miles<=0?fmt(-r.miles)+' mi over':fmt(r.miles)+' mi left'}{r.nextDate&&r.miles!==null?' · '+readDate(r.nextDate):''}</small>{r.nextDate&&<button type="button" className="text-btn" aria-label={'Add to calendar: '+r.title+' for '+name(r.vehicle)} onClick={()=>exportCalendar(r)}>Add to calendar</button>}</div>{status(r.level)}</div>)}
         </section></div>
@@ -112,8 +145,8 @@ function App(){
       </div>
     </main>
     {toast&&<div className="toast" role="status"><Icon type="check" size={17}/>{toast}</div>}
-    {modal&&<Dialog close={()=>{if(!busy)M(null)}} heading={{vehicle:'Add a vehicle',maintenance:'Log a service',problem:'Track a problem',editProblem:'Edit problem',mileage:'Update odometer',resolve:modal.data?.status==='open'?'Resolve problem':'Reopen problem',reset:'Reset the preview?'}[modal.type]}>
-      {modal.type==='reset'?<><p>This replaces the vehicles and records saved in this browser with the starting samples.</p><Button disabled={busy} onClick={()=>run(async()=>{await api('/reset','POST',{});await getGarage();S('');choose('Overview')},'Sample data restored.')}>Reset sample data</Button></>:<form onSubmit={submit} className="form">
+    {modal&&<Dialog close={()=>{if(!busy)M(null)}} heading={{vehicle:'Add a vehicle',maintenance:'Log a service',problem:'Track a problem',editProblem:'Edit problem',mileage:'Update odometer',resolve:modal.data?.status==='open'?'Resolve problem':'Reopen problem',reset:'Reset the preview?',import:'Import garage'}[modal.type]}>
+      {modal.type==='import'?<ImportGarage busy={busy} error={err} onImport={importGarage} onCancel={()=>M(null)} onFileChange={()=>E('')}/>:modal.type==='reset'?<><p>This replaces the vehicles and records saved in this browser with the starting samples.</p><Button disabled={busy} onClick={()=>run(async()=>{await api('/reset','POST',{});await getGarage();S('');choose('Overview')},'Sample data restored.')}>Reset sample data</Button></>:<form onSubmit={submit} className="form">
       {modal.type==='vehicle'&&<><Field label="Make">{input('make',{required:true,maxLength:55,placeholder:'Toyota'})}</Field><Field label="Model">{input('model',{required:true,maxLength:55,placeholder:'4Runner'})}</Field><Field label="Year">{input('year',{type:'number',required:true,min:1886,max:new Date().getFullYear()+2,placeholder:'2004'})}</Field><Field label="Mileage">{input('mileage',{type:'number',required:true,min:0,max:2000000,placeholder:'182450'})}</Field><Field label="Nickname (optional)" wide>{input('nickname',{maxLength:70,placeholder:'Trail Runner'})}</Field></>}
       {modal.type==='mileage'&&<Field label="Current mileage" wide>{input('mileage',{type:'number',required:true,min:vehicle.mileage,max:2000000,defaultValue:vehicle.mileage})}</Field>}
       {['maintenance','problem'].includes(modal.type)&&<><Field label={modal.type==='problem'?'Problem title':'Service title'} wide>{input('title',{required:true,maxLength:100,placeholder:modal.type==='problem'?'Clunk over bumps':'Engine oil & filter'})}</Field><Field label={modal.type==='problem'?'Date noticed':'Service date'}>{input('date',{type:'date',required:true,defaultValue:today()})}</Field></>}
