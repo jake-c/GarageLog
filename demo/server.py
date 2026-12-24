@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -9,7 +10,7 @@ import secrets
 import sqlite3
 import time
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timezone
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,6 +21,7 @@ DB = Path(os.environ.get("GARAGELOG_DB", HERE / "garage.sqlite3"))
 DIST = HERE / "dist"
 DUMMY_SALT = b"garagelog-dummy!!"
 LIFETIME = 86_400 * 7
+HTTP_LOG = logging.getLogger("garagelog.http")
 DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 
 
@@ -164,9 +166,57 @@ def validate_garage_export(data):
     return result
 
 
+def log_route(path):
+    # Return only fixed route labels, including for unknown paths.
+    path = path.partition("?")[0]
+    if path in ("/api/health", "/api/session", "/api/register", "/api/login",
+                "/api/logout", "/api/garage", "/api/garage/import", "/api/vehicles"):
+        return path
+    match = re.fullmatch(r"/api/vehicles/[a-f0-9]{32}(?:/(maintenance|problems)(?:/([a-f0-9]{32}))?)?", path)
+    if match:
+        kind, record = match.groups()
+        return "/api/vehicles/{vehicleId}" + ("/" + kind if kind else "") + ("/{recordId}" if record else "")
+    return "unknown_api" if path.startswith("/api/") else "static_or_unknown"
+
+
 class Handler(BaseHTTPRequestHandler):
     private_origin = None
     allow_signup = True
+
+    def handle_one_request(self):
+        self._request_start = time.monotonic()
+        self._reported_status = False
+        self._protocol_error = False
+        self.command = None
+        self.path = ""
+        try:
+            super().handle_one_request()
+        finally:
+            # A transport timeout may not produce a response status.
+            if self._protocol_error and not self._reported_status:
+                self.log_event(None)
+
+    def log_request(self, code="-", size="-"):
+        self._reported_status = True
+        self.log_event(int(code))
+
+    def log_message(self, format, *args):
+        # BaseHTTPRequestHandler may include raw request lines, paths or
+        # protocol details in errors; never forward those strings.
+        self._protocol_error = True
+
+    def log_event(self, status):
+        level = (logging.ERROR if status is not None and status >= 500 else
+                 logging.WARNING if status is None or status >= 400 else logging.INFO)
+        HTTP_LOG.log(level, json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": logging.getLevelName(level),
+            "event": "http_response" if status is not None else "http_protocol_error",
+            "method": self.command if self.command in ("GET", "POST", "PATCH", "HEAD", "OPTIONS", "PUT", "DELETE") else "OTHER",
+            "route": log_route(self.path),
+            "status": status,
+            "duration_ms": round((time.monotonic() - self._request_start) * 1000, 2),
+        }))
 
     def valid_host(self):
         hosts = self.headers.get_all("Host", [])
@@ -399,6 +449,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         Handler.private_origin = private_origin(os.environ.get("GARAGELOG_PRIVATE_ORIGIN"))
     except ValueError as exc:

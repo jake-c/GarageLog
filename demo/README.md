@@ -97,6 +97,17 @@ This is a private test on devices you already control, not a public link. Sign t
 
 `curl --fail --silent --show-error http://127.0.0.1:8765/api/health` checks that the server can open its SQLite database and read the expected schema. With the private proxy enabled, use its configured HTTPS URL instead of the loopback URL. A 200 means the database is readable, and a 503 means it is unavailable. This does not test sign-in, writes, or the frontend; use the pilot steps above to verify those app flows.
 
+### Request logging
+
+The local server emits one JSON record to stderr for each HTTP response (INFO for successful responses, WARNING for 4xx, ERROR for 5xx). It includes a UTC timestamp, HTTP method, status, templated route, and elapsed milliseconds from request handling to response headers. For example:
+
+```json
+{"timestamp":"2026-12-24T12:00:00+00:00","level":"INFO","event":"http_response","method":"PATCH","route":"/api/vehicles/{vehicleId}","status":200,"duration_ms":2.51}
+```
+
+Routine HTTP logs omit request/response bodies, cookies, headers, client IPs, query strings, and actual vehicle/record IDs. Unknown paths receive a generic label; protocol errors without a response use a separate event with no status. This is local process logging, not an observability service or audit trail. A future host should manage log retention separately; review any proxy or platform logs independently.
+
+
 ## Back up the garage before using real data
 
 From `demo`, choose a new filename in an existing private directory on a local drive that supports hard links (such as ext4 or NTFS):

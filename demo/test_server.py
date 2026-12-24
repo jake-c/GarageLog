@@ -44,6 +44,48 @@ class GarageFlow(unittest.TestCase):
         with response:
             return response.code, json.load(response)
 
+    def test_request_logs_are_structured_and_do_not_include_private_values(self):
+        email = "private-test@example.test"
+        password = "private test password"
+        query = "secret-query-string"
+        with self.assertLogs("garagelog.http", level="INFO") as captured:
+            self.assertEqual(self.call(self.first, "/register", {"email": email, "password": password})[0], 200)
+            _, vehicle = self.call(self.first, "/vehicles", {"year": 2002, "make": "Example", "model": "Car",
+                                                               "mileage": 20, "nickname": "private-vehicle-nickname"})
+            base = "/vehicles/" + vehicle["id"] + "/problems"
+            _, problem = self.call(self.first, base, {"title": "private-problem-title", "date": "2026-12-01"})
+            path = base + "/" + problem["id"]
+            self.assertEqual(self.call(self.first, path, {"title": "private-edited-title"}, "PATCH")[0], 200)
+            self.assertEqual(self.call(self.first, path + "?q=" + query, {"title": ""}, "PATCH")[0], 400)
+            self.assertEqual(self.call(self.second, "/garage", extra={"Cookie": "private-cookie-value"})[0], 401)
+            self.assertEqual(self.call(self.first, "/not-a-route/" + email)[0], 404)
+            with patch.object(server, "DB", Path(self.tmp.name) / "missing.sqlite3"):
+                self.assertEqual(self.call(self.first, "/health")[0], 503)
+            # Verify that the HTTP handler's own errors also redact raw inputs.
+            conn = HTTPConnection("127.0.0.1", self.http.server_port, timeout=4)
+            try:
+                conn.request("PRIVATE-METHOD", "/secret-path?" + query)
+                response = conn.getresponse()
+                self.assertEqual(response.status, 501)
+                response.read()
+            finally:
+                conn.close()
+        records = [json.loads(r.getMessage()) for r in captured.records]
+        self.assertEqual(len(records), 9)
+        self.assertEqual([r["status"] for r in records], [200, 201, 201, 200, 400, 401, 404, 503, 501])
+        self.assertEqual(records[3]["route"], "/api/vehicles/{vehicleId}/problems/{recordId}")
+        self.assertEqual(records[4]["route"], records[3]["route"])
+        self.assertEqual(records[4]["level"], "WARNING")
+        self.assertEqual(records[7]["level"], "ERROR")
+        self.assertEqual(records[6]["route"], "unknown_api")
+        self.assertEqual(records[-1]["method"], "OTHER")
+        self.assertTrue(all(r["duration_ms"] >= 0 and r["timestamp"].endswith("+00:00") for r in records))
+        logs = "\n".join(captured.output)
+        for private in (email, password, query, vehicle["id"], problem["id"], "private-vehicle-nickname",
+                        "private-problem-title", "private-edited-title", "private-cookie-value",
+                        "PRIVATE-METHOD", "secret-path", "127.0.0.1"):
+            self.assertNotIn(private, logs)
+
     def test_health_checks_sqlite_without_signin_or_creating_missing_db(self):
         self.assertEqual(self.call(self.first, "/health"), (200, {"ok": True}))
         self.assertEqual(self.call(self.first, "/health", {}), (405, {"error": "Use GET."}))
