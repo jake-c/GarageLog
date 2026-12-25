@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,54 @@ class GarageFlow(unittest.TestCase):
             response = exc
         with response:
             return response.code, json.load(response)
+
+    def test_sqlite_connections_close_after_success_and_api_error(self):
+        opened, closed = [], []
+        real_connect = sqlite3.connect
+
+        class TrackedConnection(sqlite3.Connection):
+            def close(self):
+                closed.append((id(self), self.in_transaction))
+                super().close()
+
+        def tracking_connect(*args, **kwargs):
+            conn = real_connect(*args, **kwargs, factory=TrackedConnection)
+            opened.append(conn)
+            return conn
+
+        user = {"email": "closure@example.test", "password": "synthetic-password"}
+        with patch.object(server.sqlite3, "connect", side_effect=tracking_connect):
+            server.initialize()
+            self.assertEqual(self.call(self.first, "/register", user)[0], 200)
+            self.assertEqual(self.call(self.second, "/register", user)[0], 409)
+            self.assertEqual(self.call(self.first, "/vehicles", {
+                "year": 2001, "make": "Example", "model": "Car", "mileage": 123
+            })[0], 201)
+            self.assertEqual(self.call(self.first, "/garage")[1][0]["mileage"], 123)
+            self.assertEqual(self.call(self.second, "/garage")[0], 401)
+        # Retain references to the connections so GC cannot conceal a leak.
+        self.assertEqual(len(opened), 6)
+        self.assertEqual(closed, [(id(conn), False) for conn in opened])
+        self.assertEqual(self.call(self.second, "/login", user)[0], 200)
+        self.assertEqual(self.call(self.second, "/garage")[1][0]["mileage"], 123)
+
+    def test_sqlite_connection_is_closed_if_setup_fails(self):
+        tracked = []
+        class SetupFailure(sqlite3.Connection):
+            def execute(self, sql, *args):
+                raise sqlite3.OperationalError("synthetic setup failure")
+
+            def close(self):
+                tracked.append(True)
+                super().close()
+
+        conn = sqlite3.connect(server.DB, factory=SetupFailure)
+        with patch.object(server.sqlite3, "connect", return_value=conn):
+            with self.assertRaises(sqlite3.OperationalError):
+                server.connect()
+        self.assertEqual(tracked, [True])
+        with self.assertRaises(sqlite3.ProgrammingError):
+            conn.cursor()
 
     def test_request_logs_are_structured_and_do_not_include_private_values(self):
         email = "private-test@example.test"

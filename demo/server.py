@@ -44,13 +44,18 @@ class ApiError(Exception):
 
 def connect():
     c = sqlite3.connect(DB)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA foreign_keys=ON")
-    return c
+    try:
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA foreign_keys=ON")
+        return c
+    except Exception:
+        c.close()
+        raise
 
 
 def initialize():
-    with connect() as c:
+    # A SQLite connection context commits/rolls back but does not close.
+    with closing(connect()) as c, c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS account(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL,
           salt BLOB NOT NULL, password BLOB NOT NULL);
@@ -310,7 +315,7 @@ class Handler(BaseHTTPRequestHandler):
                 except (sqlite3.Error, OSError):
                     status, result = 503, {"ok": False}
             else:
-                with connect() as c:
+                with closing(connect()) as c, c:
                     status, result, cookie = self.route(c, path)
         except ApiError as e:
             status, result = e.code, {"error": e.message}
