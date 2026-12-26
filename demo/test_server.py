@@ -202,7 +202,19 @@ class GarageFlow(unittest.TestCase):
         _, data = self.call(owner, "/garage")
         record = data[0]["problems"][0]
         self.assertEqual(record, {**problem, **edit, "id":created["id"],"status":"open","resolution":""})
+        self.assertEqual(self.call(owner, path, {"notes":"  Happens only when cold.  "}, "PATCH")[0],200)
+        self.assertEqual(self.call(other, path, {"notes":"Unauthorized"}, "PATCH")[0],404)
+        self.assertEqual(self.call(owner, path, {"notes":"x" * 2001}, "PATCH")[0],400)
+        self.assertEqual(self.call(owner, path, {"title":"Discard this","notes":123}, "PATCH")[0],400)
+        _, data = self.call(owner, "/garage")
+        record = {**record, "notes":"Happens only when cold."}
+        self.assertEqual(data[0]["problems"][0], record)
+        self.assertEqual(self.call(owner, path, {"notes":""}, "PATCH")[0],200)
+        _, data = self.call(owner, "/garage")
+        record = {**record, "notes":""}
+        self.assertEqual(data[0]["problems"][0], record)
         self.assertEqual(self.call(owner, path, {"status":"resolved","resolution":"Replaced a worn link"}, "PATCH")[0],200)
+        self.assertEqual(self.call(owner, path, {"notes":"Changed after work"}, "PATCH")[0],409)
         self.assertEqual(self.call(owner, path, {"title":"Changed after work"}, "PATCH")[0],409)
         _, data = self.call(owner, "/garage")
         self.assertEqual(data[0]["problems"][0], {**record,"status":"resolved","resolution":"Replaced a worn link"})

@@ -72,6 +72,10 @@ export async function api(path, method='GET', body) {
           if (!title || title.length > 100) throw new Error('Enter a valid title.');
           p.title = title;
         }
+        if ('notes' in body) {
+          if (typeof body.notes !== 'string' || body.notes.length > 2000) throw new Error('Use at most 2,000 characters for symptoms.');
+          p.notes = body.notes.trim();
+        }
         if ('hypotheses' in body) {
           const hypotheses = body.hypotheses.trim();
           if (hypotheses.length > 2000) throw new Error('Use at most 2,000 characters for possible fixes.');

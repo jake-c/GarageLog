@@ -439,13 +439,15 @@ class Handler(BaseHTTPRequestHandler):
                 if status not in ("open", "resolved"):
                     raise ApiError(400, "Choose a valid status.")
                 rec.update(status=status, resolution=string(d, "resolution", 2000, True))
-            elif fields and fields <= {"title", "hypotheses"}:
+            elif fields and fields <= {"title", "hypotheses", "notes"}:
                 if rec["status"] != "open":
                     raise ApiError(409, "Reopen this problem before editing it.")
                 if "title" in fields:
                     rec["title"] = string(d, "title", 100)
                 if "hypotheses" in fields:
                     rec["hypotheses"] = string(d, "hypotheses", 2000, True)
+                if "notes" in fields:
+                    rec["notes"] = string(d, "notes", 2000, True)
             else:
                 raise ApiError(400, "Send problem details or a status update.")
             c.execute("UPDATE record SET data=? WHERE id=? AND vehicle=?", (json.dumps(rec), rid, vid))
