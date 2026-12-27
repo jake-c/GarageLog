@@ -58,7 +58,22 @@ export async function api(path, method='GET', body) {
     const [, ,id, kind,record] = path.split('/');
     const v = vehicles.find(item=>item.id===id);
     if (!v) throw new Error('Vehicle not found.');
-    if (!kind) v.mileage = Math.max(v.mileage,body.mileage);
+    if (!kind) {
+      const fields = Object.keys(body).sort().join(',');
+      if (fields === 'mileage') {
+        if (!Number.isInteger(body.mileage) || body.mileage < v.mileage || body.mileage > 2000000)
+          throw new Error('Enter a valid mileage.');
+        v.mileage = body.mileage;
+      } else if (fields === 'make,model,nickname,year') {
+        if (!Number.isInteger(body.year) || body.year < 1886 || body.year > new Date().getFullYear()+2)
+          throw new Error('Enter a valid year.');
+        for (const [key, limit] of [['make',55],['model',55],['nickname',70]]) {
+          if (typeof body[key] !== 'string' || body[key].length > limit || (key !== 'nickname' && !body[key].trim()))
+            throw new Error('Enter a valid '+key+'.');
+        }
+        Object.assign(v,{year:body.year,make:body.make.trim(),model:body.model.trim(),nickname:body.nickname.trim()});
+      } else throw new Error('Send vehicle details or mileage separately.');
+    }
     else if (record) {
       const p = v.problems.find(x=>x.id===record);
       if (!p) throw new Error('Problem not found.');

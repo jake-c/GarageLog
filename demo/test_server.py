@@ -183,6 +183,25 @@ class GarageFlow(unittest.TestCase):
         self.assertEqual(self.call(self.first, "/garage"), (200, rows))
         self.assertEqual([vehicle["id"] for vehicle in self.call(self.second, "/garage")[1]], [existing["id"]])
 
+    def test_edit_vehicle_metadata_keeps_history_and_mileage(self):
+        for client, email in ((self.first, "owner@example.test"), (self.second, "other@example.test")):
+            self.assertEqual(self.call(client, "/register", {"email":email,"password":"synthetic password"})[0],200)
+        _, created = self.call(self.first, "/vehicles", {"year":2002,"make":"Example","model":"Car","mileage":100,"nickname":"Old"})
+        path = "/vehicles/" + created["id"]
+        self.assertEqual(self.call(self.first, path + "/maintenance", {"title":"Oil","date":"2026-12-01","mileage":120})[0],201)
+        self.assertEqual(self.call(self.first, path + "/problems", {"title":"Noise","date":"2026-12-02","notes":"Over bumps"})[0],201)
+        before = self.call(self.first, "/garage")[1][0]
+        edit = {"year":2003,"make":" Example ","model":"New model","nickname":""}
+        self.assertEqual(self.call(self.second, path, edit, "PATCH")[0],404)
+        for invalid in ({**edit,"model":""}, {**edit,"year":1800}, {**edit,"mileage":0}, {"nickname":"partial"}, {**edit,"nickname":"x"*71}):
+            self.assertEqual(self.call(self.first, path, invalid, "PATCH")[0],400)
+        self.assertEqual(self.call(self.first, "/garage")[1][0],before)
+        self.assertEqual(self.call(self.first, path, edit, "PATCH")[0],200)
+        self.assertEqual(self.call(self.first, "/garage")[1][0],{**before,**edit,"make":"Example"})
+        self.assertEqual(self.call(self.first, path, {"mileage":150}, "PATCH")[0],200)
+        self.assertEqual(self.call(self.first, path, {"mileage":149}, "PATCH")[0],400)
+        self.assertEqual(self.call(self.first, "/garage")[1][0]["mileage"],150)
+
     def test_edit_open_problem(self):
         owner, other = self.first, self.second
         self.assertEqual(self.call(owner, "/register", {"email":"owner@example.test","password":"long test password"})[0],200)

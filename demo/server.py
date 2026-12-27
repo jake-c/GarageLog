@@ -405,8 +405,16 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(404, "Vehicle not found.")
         d = self.body()
         if self.command == "PATCH" and not kind:
-            mileage = number(d, "mileage", v["mileage"])
-            c.execute("UPDATE vehicle SET mileage=MAX(mileage,?) WHERE id=? AND owner=?", (mileage, vid, owner))
+            if d.keys() == {"mileage"}:
+                mileage = number(d, "mileage", v["mileage"])
+                c.execute("UPDATE vehicle SET mileage=MAX(mileage,?) WHERE id=? AND owner=?", (mileage, vid, owner))
+            elif d.keys() == {"year", "make", "model", "nickname"}:
+                fields = (number(d, "year", 1886, date.today().year + 2), string(d, "make", 55),
+                          string(d, "model", 55), string(d, "nickname", 70, True))
+                c.execute("UPDATE vehicle SET year=?,make=?,model=?,nickname=? WHERE id=? AND owner=?",
+                          (*fields, vid, owner))
+            else:
+                raise ApiError(400, "Send vehicle details or mileage separately.")
             return 200, {"ok": True}, None
         if self.command == "POST" and kind and not rid:
             rec = {"title": string(d, "title", 100), "date": day(d, "date"),
