@@ -139,7 +139,7 @@ The preview has a fictional garage, requires no separate GarageLog sign-in, and 
 ## Try this flow
 
 1. Add a vehicle with make, model, year, and odometer.
-2. Log a service with mileage, date, cost, and an optional future reminder by mileage or date.
+2. Log a service with mileage, date, cost, and an optional future reminder by mileage or date. On narrow screens, use **Log service for** at the top of Overview and choose the vehicle before logging. The form also shows which vehicle will receive the entry.
 3. Track a problem, use **Edit** to rename it or revise possible fixes while it is open, and record what worked when you resolve it.
 4. Search service history or filter problems by open/resolved. Edit an open problem to revise its title, symptoms, or possible fixes; reopen resolved problems before editing. Use **Edit vehicle** in the overview to correct the year, make, model or nickname without changing maintenance history or mileage. Update the odometer separately to see reminders react. For services with a due date, **Add to calendar** downloads an all-day event (.ics) for manual import. It is a one-time copy, not a live calendar sync; mileage-only reminders stay in GarageLog.
 5. Export your garage. For repeat work, use the same service title (for example, “Engine oil & filter”); the newest recorded service in that category controls the next reminder.
