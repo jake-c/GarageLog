@@ -93,6 +93,12 @@ This is a private test on devices you already control, not a public link. Sign t
 5. On your phone, turn off Wi-Fi but leave Tailscale connected. Open the HTTPS URL, sign in and add a dummy vehicle. Sign in on a second enrolled client and confirm it sees that vehicle. Restart the app with the command from step 4 and confirm the record remains. On a client with Tailscale disconnected, confirm the same URL doesn't open.
 6. Stop Serve and Python with Ctrl+C in their respective terminals. Keep real records out of the pilot until you have tested backup and recovery.
 
+### Launch from the phone home screen
+
+Once the private HTTPS pilot is running, open its exact URL in Safari on the iPhone, choose **Share > Add to Home Screen**, enable **Open as Web App** if shown, and tap **Add**. On compatible Android browsers, use the browser's installation or home-screen shortcut option. GarageLog includes its own icon and standalone web app metadata. Availability and wording depend on the browser.
+
+Launch from the icon, sign into your existing test account if necessary, and verify that the dummy vehicle and a new service entry appear on the second client. The app still needs access to the private server, including Tailscale if used. No service worker caches account data, no offline edits are supported, and the browser-only preview may have separate local storage when launched from the home screen. Use the account build for cross-device records.
+
 ## Check a running backend
 
 `curl --fail --silent --show-error http://127.0.0.1:8765/api/health` checks that the server can open its SQLite database and read the expected schema. With the private proxy enabled, use its configured HTTPS URL instead of the loopback URL. A 200 means the database is readable, and a 503 means it is unavailable. This does not test sign-in, writes, or the frontend; use the pilot steps above to verify those app flows.

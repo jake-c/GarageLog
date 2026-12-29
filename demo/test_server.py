@@ -45,6 +45,18 @@ class GarageFlow(unittest.TestCase):
         with response:
             return response.code, json.load(response)
 
+    def test_web_manifest_content_type_and_host_validation(self):
+        public = Path(server.__file__).resolve().parent / "public"
+        with patch.object(server, "DIST", public):
+            with self.first.open(self.url + "/manifest.webmanifest", timeout=4) as response:
+                self.assertEqual(response.headers.get_content_type(), "application/manifest+json")
+                self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(json.load(response)["display"], "standalone")
+            with self.assertRaises(HTTPError) as error:
+                self.first.open(Request(self.url + "/manifest.webmanifest",
+                                        headers={"Host": "untrusted.example"}), timeout=4)
+            self.assertEqual(error.exception.code, 403)
+
     def test_sqlite_connections_close_after_success_and_api_error(self):
         opened, closed = [], []
         real_connect = sqlite3.connect

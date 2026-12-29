@@ -268,7 +268,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         raw = dest.read_bytes()
         self.send_response(200)
-        self.send_header("Content-Type", mimetypes.guess_type(dest)[0] or "application/octet-stream")
+        content_type = ("application/manifest+json" if dest.suffix == ".webmanifest"
+                        else mimetypes.guess_type(dest)[0] or "application/octet-stream")
+        self.send_header("Content-Type", content_type)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
