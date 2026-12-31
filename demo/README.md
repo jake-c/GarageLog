@@ -93,6 +93,26 @@ This is a private test on devices you already control, not a public link. Sign t
 5. On your phone, turn off Wi-Fi but leave Tailscale connected. Open the HTTPS URL, sign in and add a dummy vehicle. Sign in on a second enrolled client and confirm it sees that vehicle. Restart the app with the command from step 4 and confirm the record remains. On a client with Tailscale disconnected, confirm the same URL doesn't open.
 6. Stop Serve and Python with Ctrl+C in their respective terminals. Keep real records out of the pilot until you have tested backup and recovery.
 
+### First launch on a headless Linux VM
+
+A cloud VM with only SSH access can run the same private pilot. Do not open the GarageLog port in its cloud security list or firewall. Build the account app on the VM using the commands above. Reconnect from your laptop using the exact SSH username, host, and key options that already work, adding this local forward:
+
+```sh
+ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@vm-host
+```
+
+Replace `user@vm-host` with your existing SSH target and retain any key options. Keep that session open; inside it, run step 1 of the Tailscale pilot. Open `http://127.0.0.1:8765` **on your laptop**, create the disposable account, and stop the server. The forward carries traffic to the VM's loopback listener, without opening port 8765 to the internet. If the laptop port is already occupied, stop the conflicting process or use a different local port. Continue with the private Serve pilot, using the same VM database and closed registrations. Keep a backup on a separate device before using any real records; a VM's local disk alone is not a backup.
+
+### Check the private pilot from the VM
+
+Once the account build and Python server are running, use a separate shell on the VM:
+
+```sh
+python3 pilot_check.py --port 8765 --origin https://garage-host.example.ts.net
+```
+
+Use the exact HTTPS origin configured on the server, or omit `--origin` for local mode. The read-only check connects to `127.0.0.1`, verifies the expected database response, the production account build (not the browser-only preview), the frontend scripts/styles, and closed signup in private mode. It doesn't open ports, require login, test HTTPS or verify proxy access restrictions. Run the actual two-device pilot above before relying on the host.
+
 ### Launch from the phone home screen
 
 Once the private HTTPS pilot is running, open its exact URL in Safari on the iPhone, choose **Share > Add to Home Screen**, enable **Open as Web App** if shown, and tap **Add**. On compatible Android browsers, use the browser's installation or home-screen shortcut option. GarageLog includes its own icon and standalone web app metadata. Availability and wording depend on the browser.
@@ -153,7 +173,7 @@ The preview has a fictional garage, requires no separate GarageLog sign-in, and 
 ## Check it
 
 ```sh
-python3 -m unittest -v test_server.py test_backup_db.py
+python3 -m unittest -v test_server.py test_backup_db.py test_pilot_check.py
 npm run build
 ```
 
