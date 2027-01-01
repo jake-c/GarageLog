@@ -142,7 +142,15 @@ From `demo`, choose a new filename in an existing private directory on a local d
 python3 backup_db.py "$HOME/garagelog-backup.sqlite3"
 ```
 
-Use the same `GARAGELOG_DB` value as your running server if you changed it. This takes a consistent snapshot using SQLite while the server runs. Existing files are never overwritten. The backup contains vehicle history and account password hashes, but not active sessions. Keep it private, out of Git, and preferably on a separate encrypted drive after verifying it.
+Use the same `GARAGELOG_DB` value as your running server if you changed it. This takes a consistent snapshot using SQLite while the server runs. Existing files are never overwritten. The backup contains vehicle history and account password hashes, but not active sessions. Keep it private, out of Git, and preferably on a separate encrypted drive.
+
+After making or transferring a backup, verify the completed file without starting the app:
+
+```sh
+python3 backup_db.py --verify "$HOME/garagelog-backup.sqlite3"
+```
+
+The check reads the standalone snapshot without changing it, checks SQLite integrity, expected table columns, foreign-key relationships and absence of active sessions. It exits nonzero on failure and does not display account or garage contents. Run it on a completed backup, not on a live database or a file with SQLite journal sidecars. Passing is not proof of a successful login or that the backup contains all expected records; still perform the recovery test below.
 
 To test recovery without touching the live database, make a separate working copy of the backup and start a second, loopback-only instance pointed at it:
 
