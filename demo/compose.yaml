@@ -1,0 +1,17 @@
+name: garagelog
+
+services:
+  app:
+    image: garagelog:local
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - data:/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data:
